@@ -35,7 +35,7 @@ struct Reply {
     /// The reply's text without the block, for reading along.
     static func strip(_ text: String) -> String {
         var text = text
-        if let block = text.range(of: #"<yap>[\s\S]*?(</yap>|$)"#, options: .regularExpression) {
+        if let block = text.range(of: #"(?m)^[ \t]*<yap>[ \t]*$[\s\S]*?(</yap>|\z)"#, options: .regularExpression) {
             text.removeSubrange(block)
         }
         text = text.replacingOccurrences(of: #"(?m)^[ \t>*_\-]*Yappy(:| todo:| decide:| done:)[\s\S]*?(Yappy out|$)"#,
@@ -44,7 +44,7 @@ struct Reply {
     }
 
     static func parse(_ text: String) -> Reply? {
-        if let reply = block(in: text) { return reply }
+        if let reply = block(in: text), !reply.isEmpty { return reply }
         if let reply = legacy(in: text), !reply.isEmpty { return reply }
         return nil
     }
@@ -52,10 +52,12 @@ struct Reply {
     // MARK: Yap block
 
     private static func block(in text: String) -> Reply? {
-        // The last block counts; a reply may quote the format earlier on.
-        guard let start = text.range(of: "<yap>", options: .backwards) else { return nil }
+        // The last block counts, and only a tag on a line of its own: a reply
+        // may mention or quote the format in its text.
+        guard let start = text.range(of: #"(?m)^[ \t]*<yap>[ \t]*$"#, options: [.regularExpression, .backwards])
+        else { return nil }
         let rest = text[start.upperBound...]
-        let body = rest.range(of: "</yap>").map { rest[..<$0.lowerBound] } ?? rest
+        let body = rest.range(of: #"(?m)^[ \t]*</yap>[ \t]*$"#, options: .regularExpression).map { rest[..<$0.lowerBound] } ?? rest
 
         var reply = Reply()
         var key: String?
