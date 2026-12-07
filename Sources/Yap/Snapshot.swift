@@ -1,0 +1,72 @@
+import AppKit
+import SwiftUI
+
+/// Developer aid: `Yap snapshot <folder>` renders the island's views with
+/// sample data to PNGs, to look at the design without a screen recording.
+@MainActor
+enum Snapshot {
+    static func run(into folder: String) {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+        let session = Session(id: "s1", cwd: "/x/beerapp", root: "/x/beerapp", title: "Runden-Ansicht aufräumen",
+                              orca: "o1", app: Orca.bundleID, state: .done)
+        let items = [
+            OpenItem(kind: .decision, title: "Leere Runden ausblenden oder grau zeigen?",
+                     detail: "A: ausblenden, ruhiger, aber man sieht nicht, dass es sie gibt. B: grau, ehrlicher. Ich empfehle B.",
+                     root: "/x/beerapp", sessionID: "s1"),
+            OpenItem(kind: .todo, title: "Im Simulator die neue Liste ansehen", detail: "iPhone 17, Tab Runden",
+                     root: "/x/beerapp", sessionID: "s1"),
+            OpenItem(kind: .decision, title: "Port für den Dev-Server?", detail: "3000 ist belegt; 3001 oder 5173.",
+                     root: "/x/yap", sessionID: "s2"),
+        ]
+        Items.shared.preview(items)
+        Agents.shared.preview([
+            session,
+            Session(id: "s2", cwd: "/x/yap", root: "/x/yap", title: "Hook testen", orca: nil, app: nil, state: .waiting),
+            Session(id: "s3", cwd: "/x/website", root: "/x/website", title: "Neue Startseite", state: .working),
+        ])
+        let text = "Du wolltest die Runden-Ansicht aufräumen. Ich habe die Liste nach Datum gruppiert und leere Runden vorerst grau gelassen. Die Tests laufen durch, im Simulator habe ich es noch nicht angeschaut. Offen ist, ob leere Runden ganz verschwinden sollen."
+        let ns = text as NSString
+        Reader.shared.preview(.init(kind: .summary, text: text, session: session, items: [items[0].id, items[1].id]),
+                              sentence: ns.range(of: "Ich habe die Liste nach Datum gruppiert und leere Runden vorerst grau gelassen."),
+                              word: ns.range(of: "gruppiert"), progress: 0.36)
+
+        render(ReadingView(), width: Island.readingWidth, to: folder + "/reading.png")
+        render(MenuView(), width: Island.menuWidth, to: folder + "/menu.png")
+        exit(0)
+    }
+
+    private static func render<V: View>(_ view: V, width: CGFloat, to path: String) {
+        let ear: CGFloat = 14
+        let root = VStack(spacing: 0) {
+            HStack {
+                YapMark(size: 15, speaking: false, color: .accent).frame(width: 24)
+                Spacer()
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 32)
+            view
+        }
+        .frame(width: width)
+        .padding(.horizontal, ear)
+        .background(NotchShape(ear: ear, radius: 24).fill(.black))
+        .padding(20)
+        .background(Color(white: 0.55))
+        .environment(\.colorScheme, .dark)
+        .tint(.accent)
+
+        let host = NSHostingView(rootView: root)
+        host.appearance = NSAppearance(named: .darkAqua)
+        let size = host.fittingSize
+        let window = NSWindow(contentRect: CGRect(x: -5000, y: -5000, width: size.width, height: size.height),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        window.orderFrontRegardless()
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+        host.cacheDisplay(in: host.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+        window.orderOut(nil)
+    }
+}

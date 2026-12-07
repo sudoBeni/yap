@@ -1,0 +1,93 @@
+# Yap
+
+Yap lives in the MacBook's notch and reads your coding agent's replies aloud. While it reads, the text sits under the
+notch with the spoken sentence bright and the word underlaid. What the agent leaves open (decisions, todos) shows up
+right there, ready to answer, and one button sends your answers back to the session.
+
+It's the grown-up successor of Yappy: one window (the island), no menu bar icon, no mascot, a quarter of the code.
+
+## How it works
+
+```
+Claude Code ──hook──▶ Yap hook ──events.jsonl──▶ Yap.app ──▶ reads aloud, shows items
+     ▲                   │                                         │
+     │                   └─ instructions + open items              │
+     │                      at session start                       │
+     └──────────── orca agent send (Orca chats) ◀── your answers ──┘
+                   or with your next prompt (anywhere else)
+```
+
+- **Hooks, not polling.** `Yap hook` runs at SessionStart, UserPromptSubmit, Notification (permission prompts), Stop
+  and SessionEnd. It appends the event to `~/Library/Application Support/Yap/events.jsonl` and exits in ~10 ms; the
+  app follows that file. The Stop hook carries the final reply.
+- **No CLAUDE.md edits.** At each session start (and after compaction) the hook hands Claude Yap's instructions and
+  the project's open items as context. Remove the hooks and Yap is gone.
+- **The reply format.** Claude ends each reply with one block, which Yap takes out:
+
+  ```
+  <yap>
+  say: spoken report
+  decide: question :: options and recommendation
+  todo: what to do :: why, where, how
+  done: #ab12 :: what was done
+  </yap>
+  ```
+
+  Replies in Yappy's format (`Yappy: … Yappy out`, `Yappy todo:` lines) are understood too.
+- **Answers go back by themselves.** In an Orca chat, `orca agent send` delivers them at once (queued behind the turn
+  if the chat is busy). Yap only does that after confirming the chat is really this session: a `claude` started from
+  inside a chat inherits the chat's id. Anywhere else the answers come with your next prompt in that session (the
+  UserPromptSubmit hook adds them), and they're on the clipboard.
+- **Reading along.** Off, steps (what the agent writes between tool calls), or steps and thinking. Yap follows the
+  transcript of the session you last prompted; a text counts as a step once something follows it, so the final reply
+  is left to the summary. In an Orca chat you can step in from the island (`--now` steers the running turn).
+- **Open items** live in `~/Library/Application Support/Yap/items.json`, by repository (worktrees share their main
+  repo's list). Closed ones are dropped after a week.
+
+## Use
+
+| Keys | |
+|---|---|
+| point at the notch / ⌥Space | menu: sessions, open items, reading along |
+| ⌥⇧R | read the marked text |
+| ⌥⇧Space | pause / resume, hear a finished summary again |
+| ⌥⇧← / ⌥⇧→ | previous / next sentence |
+| ⌥⇧↑ / ⌥⇧↓ | faster / slower |
+| esc | stop |
+
+Voices: Apple (offline, free; get a Premium voice under System Settings → Accessibility → Spoken Content) or an AI voice
+through OpenRouter. Marked text can be put into spoken form by a small model first ("Natürlich lesen": formulas,
+abbreviations, citations). On first launch Yap takes over Yappy's voice settings and key.
+
+## Build
+
+```sh
+./build.sh            # build/Yap.app
+./build.sh --install  # to /Applications, and start it
+```
+
+Then point at the notch and press **Verbinden**: Yap adds its hooks (marked `# yap`) to `~/.claude/settings.json`,
+keeping a copy of the file as `settings.json.before-yap`.
+
+Developer checks:
+
+```sh
+.build/debug/Yap parse < reply.txt          # what Yap reads from a reply
+.build/debug/Yap along <transcript.jsonl>   # what reading along would read
+.build/debug/Yap snapshot <folder>          # the island's views as PNGs, with sample data
+```
+
+## Files
+
+| | |
+|---|---|
+| `Hook.swift` | the hook: events to the inbox, instructions and pending answers to Claude |
+| `Agents.swift` | follows the inbox: session states, replies, reading along (`TranscriptTail`) |
+| `Reply.swift` | the reply format (and Yappy's) |
+| `Items.swift`, `ItemFile.swift` | open items: take, answer, send |
+| `Orca.swift` | `orca agent send / show` |
+| `Reader.swift` | reading aloud, queue, word timing |
+| `Island.swift`, `IslandViews.swift`, `Design.swift` | the notch window and its views |
+| `Speech.swift`, `Chunker.swift`, `ScriptWriter.swift`, `ClipPlayer.swift` | voices, sentences, spoken form, playback |
+| `Selection.swift` | marked text and its on-screen highlight |
+| `Setup.swift`, `Settings.swift`, `SettingsWindow.swift` | hooks in Claude's settings, preferences |

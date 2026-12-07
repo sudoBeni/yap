@@ -1,0 +1,139 @@
+import Foundation
+
+/// What an agent's reply carries for Yap: the spoken report, the things it
+/// leaves open for the user, and the earlier ones it closed.
+///
+///     <yap>
+///     say: <spoken report, may run over several lines>
+///     decide: <question> :: <options and recommendation>
+///     todo: <what to do> :: <why, where, how>
+///     done: #ab12 :: <what was done>
+///     </yap>
+///
+/// Replies written for Yappy (`Yappy: … Yappy out` and `Yappy todo:` lines)
+/// are understood too, so projects with the old instructions keep working.
+struct Reply {
+    struct Item {
+        var kind: OpenItem.Kind
+        var title: String
+        var detail: String?
+    }
+
+    struct Done {
+        /// "#ab12", when the agent knew the item's handle.
+        var ref: String?
+        var title: String
+        var note: String?
+    }
+
+    var say = ""
+    var items: [Item] = []
+    var done: [Done] = []
+
+    var isEmpty: Bool { say.isEmpty && items.isEmpty && done.isEmpty }
+
+    /// The reply's text without the block, for reading along.
+    static func strip(_ text: String) -> String {
+        var text = text
+        if let block = text.range(of: #"<yap>[\s\S]*?(</yap>|$)"#, options: .regularExpression) {
+            text.removeSubrange(block)
+        }
+        text = text.replacingOccurrences(of: #"(?m)^[ \t>*_\-]*Yappy(:| todo:| decide:| done:)[\s\S]*?(Yappy out|$)"#,
+                                         with: "", options: .regularExpression)
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func parse(_ text: String) -> Reply? {
+        if let reply = block(in: text) { return reply }
+        if let reply = legacy(in: text), !reply.isEmpty { return reply }
+        return nil
+    }
+
+    // MARK: Yap block
+
+    private static func block(in text: String) -> Reply? {
+        // The last block counts; a reply may quote the format earlier on.
+        guard let start = text.range(of: "<yap>", options: .backwards) else { return nil }
+        let rest = text[start.upperBound...]
+        let body = rest.range(of: "</yap>").map { rest[..<$0.lowerBound] } ?? rest
+
+        var reply = Reply()
+        var key: String?
+        var value = ""
+        func flush() {
+            defer { key = nil; value = "" }
+            guard let key else { return }
+            let line = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !line.isEmpty else { return }
+            switch key {
+            case "say": reply.say += (reply.say.isEmpty ? "" : " ") + line
+            case "decide", "todo":
+                let (title, detail) = split(line)
+                if !title.isEmpty { reply.items.append(Item(kind: key == "todo" ? .todo : .decision, title: title, detail: detail)) }
+            case "done": reply.done.append(done(line))
+            default: break
+            }
+        }
+        for raw in body.components(separatedBy: .newlines) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if let match = line.range(of: #"^(say|decide|todo|done)\s*:"#, options: [.regularExpression, .caseInsensitive]) {
+                flush()
+                key = String(line[match].dropLast()).trimmingCharacters(in: .whitespaces).lowercased()
+                value = String(line[match.upperBound...])
+            } else if key == "say" {
+                value += " " + line
+            }
+        }
+        flush()
+        return reply
+    }
+
+    // MARK: Yappy's format
+
+    private static func legacy(in text: String) -> Reply? {
+        var reply = Reply()
+        if let say = text.range(of: #"(?m)^[ \t>*_\-]*Yappy:\s*([\s\S]*?)\s*(Yappy out|$)"#, options: .regularExpression) {
+            reply.say = String(text[say])
+                .replacingOccurrences(of: #"^[ \t>*_\-]*Yappy:\s*"#, with: "", options: .regularExpression)
+                .replacingOccurrences(of: #"\s*Yappy out\s*$"#, with: "", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let pattern = try! NSRegularExpression(pattern: #"(?m)^[ \t>*_\-]*Yappy\s+(todo|decide|done)\s*:[ \t]*(.+)$"#,
+                                               options: .caseInsensitive)
+        let ns = text as NSString
+        for match in pattern.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            let word = ns.substring(with: match.range(at: 1)).lowercased()
+            let line = ns.substring(with: match.range(at: 2))
+            if word == "done" {
+                reply.done.append(done(line))
+            } else {
+                let (title, detail) = split(line)
+                if !title.isEmpty { reply.items.append(Item(kind: word == "todo" ? .todo : .decision, title: title, detail: detail)) }
+            }
+        }
+        return reply
+    }
+
+    // MARK: Helpers
+
+    private static func split(_ line: String) -> (String, String?) {
+        let parts = line.components(separatedBy: "::")
+        let title = clean(parts[0])
+        let detail = clean(parts.dropFirst().joined(separator: "::"))
+        return (title, detail.isEmpty ? nil : detail)
+    }
+
+    private static func done(_ line: String) -> Done {
+        let (title, note) = split(line)
+        if let ref = title.range(of: #"^#[0-9a-f]{4}\b"#, options: [.regularExpression, .caseInsensitive]) {
+            return Done(ref: title[ref].lowercased(), title: clean(String(title[ref.upperBound...])), note: note)
+        }
+        return Done(ref: nil, title: title, note: note)
+    }
+
+    private static func clean(_ text: String) -> String {
+        text.trimmingCharacters(in: .whitespaces)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "*_`"))
+            .trimmingCharacters(in: .whitespaces)
+    }
+}
