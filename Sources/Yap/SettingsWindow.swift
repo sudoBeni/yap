@@ -26,6 +26,7 @@ final class SettingsWindow {
 }
 
 private struct SettingsView: View {
+    private let bots = Bot.all()
     @ObservedObject private var settings = Settings.shared
     @ObservedObject private var setup = Setup.shared
     @State private var models: [CloudEngine.Model] = []
@@ -93,6 +94,24 @@ private struct SettingsView: View {
                 }
             }
 
+            if !bots.isEmpty {
+                Section {
+                    ForEach(bots) { bot in
+                        HStack(spacing: 8) {
+                            BotAvatar(bot: bot, size: 22)
+                            Text(bot.name).fontWeight(.medium)
+                        }
+                        botVoicePickers(bot)
+                    }
+                } header: {
+                    Text("Orca-Bots")
+                } footer: {
+                    Text(settings.voice == .apple
+                         ? "Bots liest Yap ganz vor, auch was sie zwischendurch schreiben, mit ihrem Bild in der Notch. Jeder bekommt eine Stimme für Deutsch und eine für Englisch; Yap nimmt pro Satz die passende."
+                         : "Bots liest Yap ganz vor, auch was sie zwischendurch schreiben, mit ihrem Bild in der Notch. Die KI-Stimmen sprechen Deutsch und Englisch.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
             Section("Markierten Text vorlesen") {
                 LabeledContent("Kürzel") { Text("⌥⇧R").monospaced() }
                 Toggle("Natürlich lesen", isOn: $settings.naturalReading)
@@ -116,6 +135,28 @@ private struct SettingsView: View {
         .task(id: settings.voice) { await loadModels() }
         .task(id: settings.apiKey) { await checkKey() }
         .onAppear { setup.refresh() }
+    }
+
+    @ViewBuilder private func botVoicePickers(_ bot: Bot) -> some View {
+        if settings.voice == .apple {
+            ForEach([("de", "Deutsch"), ("en", "Englisch")], id: \.0) { language, title in
+                let key = bot.name + "|" + language
+                Picker(title, selection: Binding(get: { settings.botAppleVoices[key] ?? "" },
+                                                 set: { settings.botAppleVoices[key] = $0 })) {
+                    Text("Wie Yap").tag("")
+                    ForEach(AppleEngine.installed(for: language), id: \.identifier) { voice in
+                        Text("\(voice.name) (\(AppleEngine.qualityLabel(voice)))").tag(voice.identifier)
+                    }
+                }
+            }
+        } else {
+            let voices = voices(for: settings.cloudModel)
+            Picker("Sprecher", selection: Binding(get: { settings.botCloudVoices[bot.name] ?? "" },
+                                                  set: { settings.botCloudVoices[bot.name] = $0 })) {
+                Text("Wie Yap").tag("")
+                ForEach(voices, id: \.self) { Text($0).tag($0) }
+            }
+        }
     }
 
     private func applePicker(_ title: String, language: String, selection: Binding<String>) -> some View {

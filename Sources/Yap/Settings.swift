@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Security
 
@@ -58,6 +59,10 @@ final class Settings: ObservableObject {
     @Published var naturalReading: Bool { didSet { defaults.set(naturalReading, forKey: "naturalReading") } }
     @Published var rewriteModel: String { didSet { defaults.set(rewriteModel, forKey: "rewriteModel") } }
     @Published var apiKey: String { didSet { Keychain.set(apiKey, for: "openrouter") } }
+    /// Own voices for Orca bots: Apple voice ids by "<bot>|de" and "<bot>|en" (each chunk is
+    /// spoken in its language's voice), AI voice names by bot (they speak both).
+    @Published var botAppleVoices: [String: String] { didSet { defaults.set(botAppleVoices, forKey: "botAppleVoices") } }
+    @Published var botCloudVoices: [String: String] { didSet { defaults.set(botCloudVoices, forKey: "botCloudVoices") } }
 
     static let defaultRewriteModel = "anthropic/claude-haiku-5.5"
     static let instructions = "Calm, clear narration. Keep the language of the text."
@@ -76,6 +81,14 @@ final class Settings: ObservableObject {
         naturalReading = defaults.object(forKey: "naturalReading") as? Bool ?? true
         rewriteModel = defaults.string(forKey: "rewriteModel") ?? Self.defaultRewriteModel
         apiKey = Keychain.get("openrouter")
+        var botApple = defaults.dictionary(forKey: "botAppleVoices") as? [String: String] ?? [:]
+        // Earlier one voice per bot: file it under its language.
+        for (key, id) in botApple where !key.contains("|") {
+            botApple[key] = nil
+            if let voice = AVSpeechSynthesisVoice(identifier: id) { botApple[key + "|" + voice.language.prefix(2)] = id }
+        }
+        botAppleVoices = botApple
+        botCloudVoices = defaults.dictionary(forKey: "botCloudVoices") as? [String: String] ?? [:]
         // First run: take the voice settings over from Yappy, so nothing has to be set up twice.
         if apiKey.isEmpty, let yappy = UserDefaults(suiteName: "dev.slackers.yappy") {
             apiKey = Keychain.get("openrouter", service: "Yappy")
@@ -90,21 +103,34 @@ final class Settings: ObservableObject {
 
     /// - Parameter rewrite: put the text into spoken form first. Off for
     ///   agent replies, which are already written as speech.
-    func makeEngine(rewrite: Bool) -> SpeechEngine {
+    /// - Parameter bot: the Orca bot speaking, for its own voice.
+    func makeEngine(rewrite: Bool, bot: String? = nil) -> SpeechEngine {
         let model = rewriteModel.trimmingCharacters(in: .whitespaces)
         let useRewrite = rewrite && naturalReading && !apiKey.isEmpty && !model.isEmpty
         switch voice {
         case .apple:
-            return AppleEngine(preferred: ["de": appleVoiceDE, "en": appleVoiceEN],
+            return AppleEngine(preferred: appleVoices(bot: bot),
                                rewriter: useRewrite ? .init(baseURL: cloudBaseURL, apiKey: apiKey, model: model) : nil)
         case .cloud:
-            return CloudEngine(config: .init(baseURL: cloudBaseURL, apiKey: apiKey, model: cloudModel, voice: cloudVoice,
+            let own = bot.flatMap { botCloudVoices[$0] }.flatMap { $0.isEmpty ? nil : $0 }
+            return CloudEngine(config: .init(baseURL: cloudBaseURL, apiKey: apiKey, model: cloudModel, voice: own ?? cloudVoice,
                                              instructions: Self.instructions, rewriteModel: useRewrite ? model : nil))
         }
     }
 
-    func makeFallbackEngine() -> SpeechEngine {
-        AppleEngine(preferred: ["de": appleVoiceDE, "en": appleVoiceEN])
+    func makeFallbackEngine(bot: String? = nil) -> SpeechEngine {
+        AppleEngine(preferred: appleVoices(bot: bot))
+    }
+
+    /// Yap's Apple voices; a bot's own ones take their place, per language.
+    private func appleVoices(bot: String?) -> [String: String] {
+        var preferred = ["de": appleVoiceDE, "en": appleVoiceEN]
+        if let bot {
+            for language in ["de", "en"] {
+                if let id = botAppleVoices[bot + "|" + language], !id.isEmpty { preferred[language] = id }
+            }
+        }
+        return preferred
     }
 }
 

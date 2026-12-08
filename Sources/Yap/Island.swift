@@ -280,9 +280,16 @@ private struct IslandView: View {
     /// The strip beside the notch: the mark left, what's going on right.
     private var band: some View {
         HStack(spacing: 0) {
-            YapMark(size: 15, speaking: reader.isActive && !reader.isPaused && !reader.isLoading,
-                    color: reader.isActive ? .accent : .white.opacity(0.85))
-                .frame(width: 24)
+            Group {
+                // A bot speaking shows up with its own face.
+                if reader.isActive, let bot = reader.current?.session?.bot, bot.image != nil {
+                    BotAvatar(bot: bot, size: 20)
+                } else {
+                    YapMark(size: 15, speaking: reader.isActive && !reader.isPaused && !reader.isLoading,
+                            color: reader.isActive ? .accent : .white.opacity(0.85))
+                }
+            }
+            .frame(width: 24)
             Spacer(minLength: island.notch.width)
             status.frame(width: 24)
         }
