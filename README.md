@@ -56,7 +56,8 @@ Claude Code ──hook──▶ Yap hook ──events.jsonl──▶ Yap.app ─
 | esc | stop |
 
 Voices: Apple (offline, free; get a Premium voice under System Settings → Accessibility → Spoken Content) or an AI voice
-through OpenRouter. Marked text can be put into spoken form by a small model first ("Natürlich lesen": formulas,
+through OpenRouter. With the Apple voice, English text can go to Kokoro instead, a natural offline voice on the Neural
+Engine (Kokoro-82M through FluidAudio; downloads about 770 MB once, into `~/.cache/fluidaudio`). Marked text can be put into spoken form by a small model first ("Natürlich lesen": formulas,
 abbreviations, citations). On first launch Yap takes over Yappy's voice settings and key.
 
 ## Build
@@ -91,3 +92,8 @@ Developer checks:
 | `Speech.swift`, `Chunker.swift`, `ScriptWriter.swift`, `ClipPlayer.swift` | voices, sentences, spoken form, playback |
 | `Selection.swift` | marked text and its on-screen highlight |
 | `Setup.swift`, `Settings.swift`, `SettingsWindow.swift` | hooks in Claude's settings, preferences |
+
+## Third-party software
+
+Yap builds on FluidAudio (Apache 2.0) and downloads the Kokoro-82M voice model (Apache 2.0) on first use. See
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for all of them and their licenses.

@@ -16,6 +16,10 @@ cp .build/release/Yap "$APP/Contents/MacOS/Yap"
 # The yap-briefing skill, installed into ~/.claude/skills when Yap connects.
 cp -R Skill/yap-briefing "$APP/Contents/Resources/"
 
+# Licenses of what Yap builds on (FluidAudio, Kokoro).
+cp THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/"
+cp -R ThirdPartyLicenses "$APP/Contents/Resources/"
+
 # App icon
 mkdir -p build/tmp
 swiftc -O Tools/icon/main.swift -o build/tmp/icon
