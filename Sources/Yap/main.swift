@@ -102,6 +102,34 @@ if CommandLine.arguments.dropFirst().first == "kokoro", CommandLine.arguments.co
     exit(0)
 }
 
+// Developer aid: `Yap share-brief <page.html>` builds the copy with the voice inside, as "Teilen" does.
+if CommandLine.arguments.dropFirst().first == "share-brief", CommandLine.arguments.count > 2 {
+    let page = URL(fileURLWithPath: CommandLine.arguments[2])
+    let html = (try? String(contentsOf: page, encoding: .utf8)) ?? ""
+    func all(_ pattern: String, in text: String, group: Int) -> [String] {
+        let regex = try! NSRegularExpression(pattern: pattern)
+        return regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap {
+            Range($0.range(at: group), in: text).map { String(text[$0]) }
+        }
+    }
+    let says = all(#"data-say="([^"]*)""#, in: html, group: 1).map { $0.replacingOccurrences(of: "&quot;", with: "\"") }
+    let sentences = says.map { all(#"[^.!?…]+[.!?…]+["»”)]?\s*|[^.!?…]+$"#, in: $0, group: 0).map { $0.trimmingCharacters(in: .whitespaces) } }
+    var finished = false
+    let start = Date()
+    Task { @MainActor in
+        do {
+            let file = try await BriefingExport.withVoice(page, sentences: sentences) { _ in }
+            let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int) ?? 0
+            print(String(format: "%@ · %.1f MB · %.0fs", file.path, Double(size) / 1_048_576, Date().timeIntervalSince(start)))
+        } catch {
+            print("error: \(error)")
+        }
+        finished = true
+    }
+    while !finished { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+    exit(0)
+}
+
 if CommandLine.arguments.dropFirst().first == "brief-shot", CommandLine.arguments.count > 3 {
     let args = CommandLine.arguments
     MainActor.assumeIsolated {

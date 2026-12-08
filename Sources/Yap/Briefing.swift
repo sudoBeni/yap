@@ -29,12 +29,18 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
     private var step = -1
     private var sentence = -1
     private var subscriptions: Set<AnyCancellable> = []
+    private var shareButton: NSButton?
+    private var sharing = false
+    private var shareWhenLoaded = false
 
     private override init() {
         super.init()
         if let data = UserDefaults.standard.data(forKey: "recentBriefings"),
            let list = try? JSONDecoder().decode([Recent].self, from: data) {
             recent = list.filter { FileManager.default.fileExists(atPath: $0.path) }
+            // Briefings from before the archive: keep them too, before their chat goes.
+            recent = recent.map { Recent(path: BriefingExport.keep(URL(fileURLWithPath: $0.path)).path, title: $0.title, date: $0.date) }
+            saveRecent()
         }
         // The page shows whether Yap is speaking, paused or done.
         let reader = Reader.shared
@@ -48,8 +54,10 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
     }
 
     /// A new briefing from a session: open it, ready to play.
-    func present(_ url: URL, session: Session) {
+    func present(_ source: URL, session: Session) {
         self.session = session
+        // Kept in ~/Documents/Yap Briefings, so it outlives the chat it came from.
+        let url = BriefingExport.keep(source)
         let title = session.title ?? session.project
         recent.removeAll { $0.path == url.path }
         recent.insert(Recent(path: url.path, title: title, date: Date()), at: 0)
@@ -60,6 +68,60 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
 
     private func saveRecent() {
         if let data = try? JSONEncoder().encode(recent) { UserDefaults.standard.set(data, forKey: "recentBriefings") }
+    }
+
+    // MARK: Share
+
+    /// Opens the briefing (if it isn't already) and builds its copy with the voice inside.
+    func share(_ path: String) {
+        let url = URL(fileURLWithPath: path)
+        if self.url?.standardizedFileURL == url.standardizedFileURL, web?.isLoading == false {
+            shareCurrent()
+        } else {
+            shareWhenLoaded = true
+            open(url)
+        }
+    }
+
+    @objc private func shareCurrent() {
+        guard !sharing, let url, let web else { return }
+        sharing = true
+        let split = "JSON.stringify([...document.querySelectorAll('section.step')].map(s => { const t = s.dataset.say || ''; "
+            + "return t.match(/[^.!?…]+[.!?…]+[\"»”)]?\\s*|[^.!?…]+$/g) || [t]; }))"
+        web.evaluateJavaScript(split) { [weak self] result, _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let sentences = (result as? String)
+                    .flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [[String]] }?
+                    .map { $0.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty } } ?? []
+                guard !sentences.joined().isEmpty else { return self.shareFinished(nil, error: "Die Seite hat keinen Text zum Vorlesen.") }
+                self.shareButton?.title = "Ton wird erstellt …"
+                Task { @MainActor in
+                    do {
+                        let file = try await BriefingExport.withVoice(url, sentences: sentences) { [weak self] fraction in
+                            self?.shareButton?.title = "Ton wird erstellt … \(Int(fraction * 100)) %"
+                        }
+                        self.shareFinished(file, error: nil)
+                    } catch {
+                        self.shareFinished(nil, error: SpeechError.short(error))
+                    }
+                }
+            }
+        }
+    }
+
+    private func shareFinished(_ file: URL?, error: String?) {
+        sharing = false
+        shareButton?.title = "Teilen …"
+        guard let file, let button = shareButton else {
+            let alert = NSAlert()
+            alert.messageText = "Teilen ging nicht"
+            alert.informativeText = error ?? ""
+            if let window { alert.beginSheetModal(for: window) }
+            return
+        }
+        NSWorkspace.shared.activateFileViewerSelecting([file])
+        NSSharingServicePicker(items: [file]).show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
     }
 
     /// Shows the page's file in the Finder.
@@ -136,6 +198,10 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
                 saveRecent()
             }
         }
+        if shareWhenLoaded {
+            shareWhenLoaded = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.shareCurrent() }
+        }
         webView.evaluateJavaScript("document.body.classList.add('window', 'yap'); JSON.stringify(window.yapSteps ? window.yapSteps() : [])") { [weak self] result, _ in
             MainActor.assumeIsolated {
                 self?.steps = (result as? String)
@@ -177,6 +243,19 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
         window.backgroundColor = NSColor(white: 0.05, alpha: 1)
         window.delegate = self
         window.setFrameAutosaveName("YapBriefing")
+        // "Teilen …": a copy with Yap's voice inside, for people without Yap.
+        let button = NSButton(title: "Teilen …", target: self, action: #selector(shareCurrent))
+        button.bezelStyle = .accessoryBarAction
+        button.toolTip = "Eine Kopie mit Yaps Stimme darin, die in jedem Browser abspielt"
+        button.sizeToFit()
+        let accessory = NSTitlebarAccessoryViewController()
+        let holder = NSView(frame: NSRect(x: 0, y: 0, width: button.frame.width + 16, height: 28))
+        button.frame.origin = NSPoint(x: 4, y: (28 - button.frame.height) / 2)
+        holder.addSubview(button)
+        accessory.view = holder
+        accessory.layoutAttribute = .trailing
+        window.addTitlebarAccessoryViewController(accessory)
+        shareButton = button
         let configuration = WKWebViewConfiguration()
         configuration.userContentController.add(WeakHandler(self), name: "yap")
         let web = WKWebView(frame: window.contentView!.bounds, configuration: configuration)

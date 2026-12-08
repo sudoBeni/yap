@@ -93,6 +93,14 @@ Developer checks:
 | `Selection.swift` | marked text and its on-screen highlight |
 | `Setup.swift`, `Settings.swift`, `SettingsWindow.swift` | hooks in Claude's settings, preferences |
 
+## Briefings
+
+On "Yap, zeig mir …" the session builds a narrated page (the yap-briefing skill); Yap opens it in its own window and
+reads it when you press play, the page following the voice. Every briefing is kept as one self-contained file in
+`~/Documents/Yap Briefings`. "Teilen …" in the window (or right-click in the menu) renders the sentences in Yap's voice
+and writes "<name> (mit Ton).html" beside it: one file with the audio inside that plays, voice and all, in any browser,
+to send to people without Yap.
+
 ## License
 
 Yap is released under the [MIT License](LICENSE).

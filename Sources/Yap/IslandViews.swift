@@ -464,6 +464,7 @@ struct MenuView: View {
                     .buttonStyle(.plain)
                     .help("Öffnen, um es abzuspielen · Rechtsklick für die Datei")
                     .contextMenu {
+                        Button("Teilen (mit Ton) …") { Briefing.shared.share(item.path) }
                         Button("Im Finder zeigen") { Briefing.shared.reveal(item.path) }
                         Button("Im Browser öffnen") { Briefing.shared.openInBrowser(item.path) }
                     }

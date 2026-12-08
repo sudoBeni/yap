@@ -9,7 +9,9 @@ The user listens through Yap. For a briefing you build one HTML page with a few 
 carries the sentences the voice says while it is shown. Yap opens the page in its own window and
 waits: when the user presses play, Yap reads step after step, the page lights up and animates the
 step being spoken, and Yap's floating dot points at what each sentence is about. The user can
-pause, jump between steps and play it again later (Yap's menu keeps the last briefings). In an
+pause, jump between steps and play it again later (Yap's menu keeps the last briefings, and Yap
+keeps a copy of each in ~/Documents/Yap Briefings). "Teilen" in Yap's window makes a copy with the
+voice inside, which plays in any browser, for people without Yap. In an
 Orca chat the same page also appears inline; there it plays without a voice.
 
 ## 0. Only on the code words
