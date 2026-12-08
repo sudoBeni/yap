@@ -1,6 +1,6 @@
 ---
 name: yap-briefing
-description: Build a narrated, animated HTML page that Yap reads aloud step by step while the page follows the voice - a briefing, a report or a visual explanation - built by a subagent so the session keeps its context. Use it when the user says Yap's code word, "Yap" together with "zeig mir" or "show me" in any order ("Yap, zeig mir wie …", "zeig mir … Yap", "yap show me …", "show me … yap"); Yap's hook then also adds a note saying so. Without the code word don't build a page, also not for "erklär mir" or reports: answer in words, and only when a picture would clearly help, offer it in one sentence ("Sag „Yap, zeig mir …“, dann baue ich dir eine Seite").
+description: Build a narrated, animated HTML page that Yap reads aloud step by step while the page follows the voice - a briefing, a report or a visual explanation - built by a subagent so the session keeps its context. Use it on Yap's code words, "Yap" together with a verb in any order. "Yap" + "zeig mir" / "show me" ("Yap, zeig mir wie …", "show me … yap"): always build a page. "Yap" + "erklär mir" / "explain" ("Yap, erklär mir …", "explain … yap"): build a page only if a picture clearly helps (a flow, an order of events, how parts relate, before/after, numbers to compare), otherwise explain in words. Yap's hook adds a note for both. Without a code word don't build a page, also not for reports: answer in words, and only when a picture would clearly help, offer it in one sentence ("Sag „Yap, zeig mir …“, dann baue ich dir eine Seite").
 ---
 
 # Narrated briefing and visual explanation
@@ -12,15 +12,19 @@ step being spoken, and Yap's floating dot points at what each sentence is about.
 pause, jump between steps and play it again later (Yap's menu keeps the last briefings). In an
 Orca chat the same page also appears inline; there it plays without a voice.
 
-## 0. Only on the code word
+## 0. Only on the code words
 
-The user decides when a page is built: "Yap" together with "zeig mir" / "zeige mir" / "show me",
-in any order. Yap's hook adds a note to the prompt when it sees it. Then build the page, even if
-words would do.
+The user decides when a page is possible, with "Yap" together with a verb, in any order. Yap's hook
+adds a note to the prompt when it sees one.
 
-Without the code word: no page, also not for "erklär mir …" or "was hast du über Nacht gemacht".
-Answer in words. Only when a picture would clearly help (how data moves through a system, an
-order of events, how parts relate, a before/after, numbers to compare), add one sentence:
+- **"Yap" + "zeig mir" / "zeige mir" / "show me":** build the page, even if words would do.
+- **"Yap" + "erklär mir" / "explain":** decide. Build a page only if the user would understand it
+  clearly faster with a picture: how data moves through a system, an order of events, how parts
+  relate, a before/after, numbers to compare, an algorithm stepping through an example. For a
+  definition, a single fact, why a decision was made or a short how-to, explain in words.
+
+Without a code word: no page, also not for "erklär mir …" without "Yap" or "was hast du über Nacht
+gemacht". Answer in words. Only when a picture would clearly help, add one sentence:
 "Sag „Yap, zeig mir …“, dann baue ich dir eine Seite."
 
 ## 1. Hand the building to a subagent

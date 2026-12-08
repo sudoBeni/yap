@@ -45,8 +45,8 @@ enum Hook {
             }
             // A bot session started before this rule still has the instructions: take them back.
             if bot { context = [context, noBlock].compactMap { $0 }.joined(separator: "\n\n") }
-            if !bot, let prompt = payload["prompt"] as? String, asksForPage(prompt) {
-                context = [context, showMe].compactMap { $0 }.joined(separator: "\n\n")
+            if !bot, let prompt = payload["prompt"] as? String, let ask = PageAsk(prompt) {
+                context = [context, ask == .show ? showMe : explain].compactMap { $0 }.joined(separator: "\n\n")
             }
         default: break
         }
@@ -104,13 +104,23 @@ enum Hook {
         missing, the user knows these instructions are lost.
         """
 
-    /// The code word for a page: "Yap" together with "zeig (mir)" or "show (me)", in any order:
-    /// "Yap, zeig mir …", "zeige mir … Yap", "yap show me …", "show me … yap".
-    static func asksForPage(_ prompt: String) -> Bool {
-        if prompt.hasPrefix("Antworten aus Yap") { return false }
-        let options: NSString.CompareOptions = [.regularExpression, .caseInsensitive]
-        return prompt.range(of: #"\byap\b"#, options: options) != nil
-            && prompt.range(of: #"\b(zeig|zeige|show)\b"#, options: options) != nil
+    /// Yap's code words, "Yap" together with one of them, in any order. "Yap, zeig mir …" / "show me … yap":
+    /// always a page. "Yap, erklär mir …" / "explain … yap": a page only if a picture clearly helps.
+    enum PageAsk {
+        case show, explain
+
+        init?(_ prompt: String) {
+            if prompt.hasPrefix("Antworten aus Yap") { return nil }
+            let options: NSString.CompareOptions = [.regularExpression, .caseInsensitive]
+            guard prompt.range(of: #"\byap\b"#, options: options) != nil else { return nil }
+            if prompt.range(of: #"\b(zeig|zeige|show)\b"#, options: options) != nil {
+                self = .show
+            } else if prompt.range(of: #"\b(erkl(ä|ae)r(e|en|st)?|explain)\b"#, options: options) != nil {
+                self = .explain
+            } else {
+                return nil
+            }
+        }
     }
 
     private static let noBlock = """
@@ -121,6 +131,13 @@ enum Hook {
     private static let showMe = """
         The user said Yap's code word ("Yap" with "zeig mir" / "show me"): answer this request with a narrated \
         page from the yap-briefing skill (built by a subagent), even if words would do.
+        """
+
+    private static let explain = """
+        The user asked Yap to explain ("Yap" with "erklär mir" / "explain"): decide whether a picture would \
+        clearly help (how data moves through a system, an order of events, how parts relate, a before/after, \
+        numbers to compare). If so, answer with a narrated page from the yap-briefing skill (built by a \
+        subagent); if not, explain in words.
         """
 
     private static func openItemsContext(root: String) -> String {
