@@ -153,6 +153,17 @@ if CommandLine.arguments.dropFirst().first == "snapshot", CommandLine.arguments.
     MainActor.assumeIsolated { Snapshot.run(into: CommandLine.arguments[2]) }
 }
 
+// One Yap at a time: two would both read every summary aloud and draw two islands. The lock is
+// the kernel's, so it holds whichever copy of the app (or a dev build) starts, and goes with the process.
+let instanceLock = open(Paths.support.appendingPathComponent("app.lock").path, O_CREAT | O_RDWR, 0o600)
+if instanceLock >= 0, flock(instanceLock, LOCK_EX | LOCK_NB) != 0 {
+    // Already running: hand it what this launch asked for, then go.
+    let ask = CommandLine.arguments.contains("--settings") ? "settings" : "menu"
+    DistributedNotificationCenter.default().postNotificationName(.init("dev.slackers.yap.show"), object: ask,
+                                                                 userInfo: nil, deliverImmediately: true)
+    exit(0)
+}
+
 MainActor.assumeIsolated {
     let app = NSApplication.shared
     let delegate = AppDelegate()

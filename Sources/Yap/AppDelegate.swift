@@ -32,6 +32,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { Island.shared.toggleMenuFromKeyboard() }
         }
         if CommandLine.arguments.contains("--settings") { SettingsWindow.shared.show() }
+        // A second launch (see main.swift) exits and asks this one to show itself instead.
+        DistributedNotificationCenter.default().addObserver(forName: .init("dev.slackers.yap.show"), object: nil, queue: .main) { note in
+            let ask = note.object as? String
+            MainActor.assumeIsolated {
+                if ask == "settings" { SettingsWindow.shared.show() } else if !Island.shared.menuOpen { Island.shared.toggleMenuFromKeyboard() }
+            }
+        }
     }
 
     /// A menu bar app has no visible main menu, but text fields only get
