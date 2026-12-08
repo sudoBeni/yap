@@ -85,14 +85,18 @@ final class Setup: ObservableObject {
 
     // MARK: Skill
 
-    /// The yap-briefing skill, shipped in the app, into Claude's skills folder (updated on each connect).
+    /// Yap's skills (yap-briefing, yap-tour), shipped in the app, into Claude's skills folder (updated on each connect).
+    static let skills = ["yap-briefing", "yap-tour"]
+
     static func installSkill() {
-        guard let source = Bundle.main.url(forResource: "yap-briefing", withExtension: nil) else { return }
-        let target = claude.appendingPathComponent("skills/yap-briefing")
         let fm = FileManager.default
-        try? fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? fm.removeItem(at: target)
-        try? fm.copyItem(at: source, to: target)
+        for name in skills {
+            guard let source = Bundle.main.url(forResource: name, withExtension: nil) else { continue }
+            let target = claude.appendingPathComponent("skills/" + name)
+            try? fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? fm.removeItem(at: target)
+            try? fm.copyItem(at: source, to: target)
+        }
     }
 
     // MARK: settings.json

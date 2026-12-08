@@ -95,7 +95,7 @@ enum Hook {
         nothing is open. Items already in the open list below stay open on their own: don't list them again. \
         The part after :: is shown on request, so make it enough to decide or act without scrolling back.
 
-        brief: only with the yap-briefing skill, the absolute path of the briefing page.
+        brief: only with the yap-briefing or yap-tour skill, the absolute path of the page.
 
         done: one line per open item (see the list below, by its #ref) that is now finished or answered and acted on.
 
@@ -104,8 +104,8 @@ enum Hook {
         missing, the user knows these instructions are lost.
         """
 
-    /// Yap's code words, "Yap" together with one of them, in any order. "Yap, zeig mir …" / "show me … yap":
-    /// always a page. "Yap, erklär mir …" / "explain … yap": a page only if a picture clearly helps.
+    /// Yap's code words, "Yap" together with one of them, in any order. "Yap, zeig mir …" / "show me … yap" /
+    /// "führ mich durch …" / "walk me through" / "tour": always a page (a tour for a repo or feature). "Yap, erklär mir …" / "explain … yap": a page only if a picture clearly helps.
     enum PageAsk {
         case show, explain
 
@@ -113,7 +113,7 @@ enum Hook {
             if prompt.hasPrefix("Antworten aus Yap") { return nil }
             let options: NSString.CompareOptions = [.regularExpression, .caseInsensitive]
             guard prompt.range(of: #"\byap\b"#, options: options) != nil else { return nil }
-            if prompt.range(of: #"\b(zeig|zeige|show)\b"#, options: options) != nil {
+            if prompt.range(of: #"\b(zeig|zeige|show|tour|führ mich durch|fuehr mich durch|walk me through)\b"#, options: options) != nil {
                 self = .show
             } else if prompt.range(of: #"\b(erkl(ä|ae)r(e|en|st)?|explain)\b"#, options: options) != nil {
                 self = .explain
@@ -129,15 +129,17 @@ enum Hook {
         """
 
     private static let showMe = """
-        The user said Yap's code word ("Yap" with "zeig mir" / "show me"): answer this request with a narrated \
-        page from the yap-briefing skill (built by a subagent), even if words would do.
+        The user said Yap's code word ("Yap" with "zeig mir" / "show me" / "führ mich durch" / "tour"): answer this \
+        request with a narrated page built by a subagent, even if words would do. For a whole repo, a module, a \
+        feature or a function/flow in code use the yap-tour skill; for anything else (a report, what was done, \
+        numbers, a concept) the yap-briefing skill.
         """
 
     private static let explain = """
         The user asked Yap to explain ("Yap" with "erklär mir" / "explain"): decide whether a picture would \
         clearly help (how data moves through a system, an order of events, how parts relate, a before/after, \
-        numbers to compare). If so, answer with a narrated page from the yap-briefing skill (built by a \
-        subagent); if not, explain in words.
+        numbers to compare). If so, answer with a narrated page built by a subagent: the yap-tour skill for a \
+        repo, module, feature or code flow, else the yap-briefing skill. If not, explain in words.
         """
 
     private static func openItemsContext(root: String) -> String {
