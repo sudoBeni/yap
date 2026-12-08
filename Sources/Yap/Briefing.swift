@@ -48,7 +48,7 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
             .combineLatest(reader.$current.map { $0?.kind == .briefing })
             .sink { [weak self] state, briefing in
                 let (active, paused, loading) = state
-                self?.send(state: briefing && active ? (paused ? "paused" : loading ? "loading" : "speaking") : "idle")
+                self?.update(state: briefing && active ? (paused ? "paused" : loading ? "loading" : "speaking") : "idle")
             }
             .store(in: &subscriptions)
     }
@@ -148,6 +148,7 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
     func open(_ url: URL) {
         if Reader.shared.isBriefing { Reader.shared.dismiss() }
         self.url = url
+        sentState = ""   // a new page starts idle
         steps = []
         step = -1
         sentence = -1
@@ -173,7 +174,30 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
         openWaiting()
     }
 
+    /// The reader is "loading" for a moment at every chunk, even with its audio ready: telling the page
+    /// each time restarts the dot's animation, a faint flicker. Only a real wait shows, and only changes go out.
+    private var sentState = ""
+    private var pendingLoading: DispatchWorkItem?
+
+    private func update(state: String) {
+        pendingLoading?.cancel()
+        pendingLoading = nil
+        if state == "loading" {
+            let work = DispatchWorkItem { [weak self] in self?.sendOnce("loading") }
+            pendingLoading = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
+        } else {
+            sendOnce(state)
+        }
+    }
+
+    private func sendOnce(_ state: String) {
+        guard state != sentState else { return }
+        send(state: state)
+    }
+
     private func send(state: String) {
+        sentState = state
         web?.evaluateJavaScript("window.yapState && window.yapState('\(state)')")
     }
 

@@ -593,6 +593,7 @@ const Brief = (() => {
   }
 
   function setState(next) {
+    if (next === state && next !== 'done') return;   // the same state again would restart the dot's animation
     state = next;
     dot.className = (dot.classList.contains('on') ? 'on ' : '') + next;
     mainButton.textContent = next === 'speaking' || next === 'loading' ? '❚❚ Pause' : current >= 0 && next === 'paused' ? '▶ Weiter' : '▶ Abspielen';
