@@ -51,6 +51,9 @@ final class Settings: ObservableObject {
     @Published var waitSound: Bool { didSet { defaults.set(waitSound, forKey: "waitSound") } }
     @Published var appleVoiceDE: String { didSet { defaults.set(appleVoiceDE, forKey: "appleVoiceDE") } }
     @Published var appleVoiceEN: String { didSet { defaults.set(appleVoiceEN, forKey: "appleVoiceEN") } }
+    /// English text in Kokoro's offline voice instead of the Apple one.
+    @Published var kokoro: Bool { didSet { defaults.set(kokoro, forKey: "kokoro"); if kokoro { Kokoro.shared.prepare() } } }
+    @Published var kokoroVoice: String { didSet { defaults.set(kokoroVoice, forKey: "kokoroVoice") } }
     @Published var cloudBaseURL: String { didSet { defaults.set(cloudBaseURL, forKey: "cloudBaseURL") } }
     @Published var cloudModel: String { didSet { defaults.set(cloudModel, forKey: "cloudModel") } }
     @Published var cloudVoice: String { didSet { defaults.set(cloudVoice, forKey: "cloudVoice") } }
@@ -75,6 +78,8 @@ final class Settings: ObservableObject {
         waitSound = defaults.object(forKey: "waitSound") as? Bool ?? true
         appleVoiceDE = defaults.string(forKey: "appleVoiceDE") ?? ""
         appleVoiceEN = defaults.string(forKey: "appleVoiceEN") ?? ""
+        kokoro = defaults.object(forKey: "kokoro") as? Bool ?? true
+        kokoroVoice = defaults.string(forKey: "kokoroVoice") ?? Kokoro.defaultVoice
         cloudBaseURL = defaults.string(forKey: "cloudBaseURL") ?? "https://openrouter.ai/api/v1"
         cloudModel = defaults.string(forKey: "cloudModel") ?? "google/gemini-3.8-flash-tts"
         cloudVoice = defaults.string(forKey: "cloudVoice") ?? "Kore"
@@ -109,8 +114,8 @@ final class Settings: ObservableObject {
         let useRewrite = rewrite && naturalReading && !apiKey.isEmpty && !model.isEmpty
         switch voice {
         case .apple:
-            return AppleEngine(preferred: appleVoices(bot: bot),
-                               rewriter: useRewrite ? .init(baseURL: cloudBaseURL, apiKey: apiKey, model: model) : nil)
+            let rewriter: AppleEngine.Rewriter? = useRewrite ? .init(baseURL: cloudBaseURL, apiKey: apiKey, model: model) : nil
+            return withKokoro(AppleEngine(preferred: appleVoices(bot: bot), rewriter: rewriter), rewriter: rewriter, bot: bot)
         case .cloud:
             let own = bot.flatMap { botCloudVoices[$0] }.flatMap { $0.isEmpty ? nil : $0 }
             return CloudEngine(config: .init(baseURL: cloudBaseURL, apiKey: apiKey, model: cloudModel, voice: own ?? cloudVoice,
@@ -119,7 +124,14 @@ final class Settings: ObservableObject {
     }
 
     func makeFallbackEngine(bot: String? = nil) -> SpeechEngine {
-        AppleEngine(preferred: appleVoices(bot: bot))
+        withKokoro(AppleEngine(preferred: appleVoices(bot: bot)), rewriter: nil, bot: bot)
+    }
+
+    /// Kokoro speaks the English chunks, unless it is off or a bot has its own English Apple voice.
+    private func withKokoro(_ apple: AppleEngine, rewriter: AppleEngine.Rewriter?, bot: String?) -> SpeechEngine {
+        let ownEnglish = bot.flatMap { botAppleVoices[$0 + "|en"] }.map { !$0.isEmpty } ?? false
+        guard kokoro, !ownEnglish else { return apple }
+        return KokoroEngine(voice: kokoroVoice, fallback: apple, rewriter: rewriter)
     }
 
     /// Yap's Apple voices; a bot's own ones take their place, per language.

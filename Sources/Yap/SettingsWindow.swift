@@ -29,6 +29,7 @@ private struct SettingsView: View {
     private let bots = Bot.all()
     @ObservedObject private var settings = Settings.shared
     @ObservedObject private var setup = Setup.shared
+    @ObservedObject private var kokoro = Kokoro.shared
     @State private var models: [CloudEngine.Model] = []
     @State private var keyStatus: String?
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
@@ -61,6 +62,14 @@ private struct SettingsView: View {
                 if settings.voice == .apple {
                     applePicker("Deutsch", language: "de", selection: $settings.appleVoiceDE)
                     applePicker("Englisch", language: "en", selection: $settings.appleVoiceEN)
+                        .disabled(settings.kokoro)
+                    Toggle("Englisch mit Kokoro", isOn: $settings.kokoro)
+                    if settings.kokoro {
+                        Picker("Kokoro-Sprecher", selection: $settings.kokoroVoice) {
+                            ForEach(Kokoro.voices, id: \.self) { Text(kokoroTitle($0)).tag($0) }
+                        }
+                        Text(kokoroStatus).font(.caption).foregroundStyle(.secondary)
+                    }
                     Text("Bessere Stimmen: Systemeinstellungen → Bedienungshilfen → Gesprochene Inhalte → Stimmen verwalten, eine Premium-Stimme laden.")
                         .font(.caption).foregroundStyle(.secondary)
                 } else {
@@ -156,6 +165,23 @@ private struct SettingsView: View {
                 Text("Wie Yap").tag("")
                 ForEach(voices, id: \.self) { Text($0).tag($0) }
             }
+        }
+    }
+
+    /// "af_heart" → "Heart · US, weiblich".
+    private func kokoroTitle(_ id: String) -> String {
+        let code = id.prefix(2)
+        let name = id.dropFirst(3).capitalized
+        return "\(name) · \(code.first == "b" ? "britisch" : "US"), \(code.last == "f" ? "weiblich" : "männlich")"
+    }
+
+    private var kokoroStatus: String {
+        let base = "Natürliche Offline-Stimme für englischen Text, auf dem Neural Engine. Deutsch bleibt bei Apple."
+        switch kokoro.state {
+        case .absent: return base + " Lädt das Modell beim ersten englischen Text einmal herunter, bis dahin spricht Apple."
+        case .downloading: return base + " Lädt das Modell gerade herunter; bis es da ist, spricht Apple."
+        case .ready: return base
+        case .failed(let message): return "Kokoro geht nicht: \(message). Apple spricht stattdessen."
         }
     }
 

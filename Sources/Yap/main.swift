@@ -1,4 +1,5 @@
 import AppKit
+import FluidAudio
 import NaturalLanguage
 
 // Claude Code runs `Yap hook` at each event: hand it over and exit, before anything else starts.
@@ -57,6 +58,47 @@ if CommandLine.arguments.dropFirst().first == "bots" {
     if CommandLine.arguments.count > 2, let text = try? String(contentsOfFile: CommandLine.arguments[2], encoding: .utf8) {
         print("---\n" + Bot.spoken(text))
     }
+    exit(0)
+}
+
+/// The process's memory as Activity Monitor shows it.
+func footprint() -> Double {
+    var info = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+    let result = withUnsafeMutablePointer(to: &info) {
+        $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+    }
+    return result == KERN_SUCCESS ? Double(info.phys_footprint) : 0
+}
+
+// Developer aid: `Yap kokoro <out-folder> [voice]` loads Kokoro (downloading it the first time)
+// and times a few English sentences, as Yap would speak them.
+if CommandLine.arguments.dropFirst().first == "kokoro", CommandLine.arguments.count > 2 {
+    let folder = CommandLine.arguments[2]
+    let voice = CommandLine.arguments.count > 3 ? CommandLine.arguments[3] : Kokoro.defaultVoice
+    let done = DispatchSemaphore(value: 0)
+    Task {
+        var start = Date()
+        let manager = KokoroAneManager(version: .v3)
+        do {
+            try await manager.initialize(prewarm: .stages)
+            print(String(format: "load %.2fs", Date().timeIntervalSince(start)))
+            for (i, text) in ["I grouped the list by date and left empty rounds grey for now.",
+                              "The tests pass, but I haven't looked at it in the simulator yet.",
+                              "Attention lets every position look at every other position, weighted by how relevant it is."].enumerated() {
+                start = Date()
+                let wav = try await manager.synthesize(text: text, voice: voice)
+                let audio = Double(wav.count - 44) / 2 / 24_000
+                print(String(format: "sentence %d: %.2fs for %.1fs audio", i + 1, Date().timeIntervalSince(start), audio))
+                try wav.write(to: URL(fileURLWithPath: folder + "/kokoro-\(i + 1).wav"))
+            }
+            print(String(format: "memory %.0f MB", footprint() / 1_048_576))
+        } catch {
+            print("error: \(error)")
+        }
+        done.signal()
+    }
+    done.wait()
     exit(0)
 }
 
