@@ -27,10 +27,12 @@ struct Reply {
     }
 
     var say = ""
+    /// A narrated briefing page (the yap-briefing skill): Yap opens it and reads its steps.
+    var brief: String?
     var items: [Item] = []
     var done: [Done] = []
 
-    var isEmpty: Bool { say.isEmpty && items.isEmpty && done.isEmpty }
+    var isEmpty: Bool { say.isEmpty && brief == nil && items.isEmpty && done.isEmpty }
 
     /// The reply's text without the block, for reading along.
     static func strip(_ text: String) -> String {
@@ -73,12 +75,13 @@ struct Reply {
                 let (title, detail) = split(line)
                 if !title.isEmpty { reply.items.append(Item(kind: key == "todo" ? .todo : .decision, title: title, detail: detail)) }
             case "done": reply.done.append(done(line))
+            case "brief": reply.brief = line
             default: break
             }
         }
         for raw in body.components(separatedBy: .newlines) {
             let line = raw.trimmingCharacters(in: .whitespaces)
-            if let match = line.range(of: #"^(say|decide|todo|done)\s*:"#, options: [.regularExpression, .caseInsensitive]) {
+            if let match = line.range(of: #"^(say|decide|todo|done|brief)\s*:"#, options: [.regularExpression, .caseInsensitive]) {
                 flush()
                 key = String(line[match].dropLast()).trimmingCharacters(in: .whitespaces).lowercased()
                 value = String(line[match.upperBound...])

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import WebKit
 
 /// Developer aid: `Yap snapshot <folder>` renders the island's views with
 /// sample data to PNGs, to look at the design without a screen recording.
@@ -68,5 +69,40 @@ enum Snapshot {
         host.cacheDisplay(in: host.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
         window.orderOut(nil)
+    }
+}
+
+/// Developer aid: `Yap brief-shot <page.html> <out.png> [step] [sentence]` renders a briefing page
+/// as Yap's window shows it, at a step, with the dot where it would point.
+@MainActor
+enum BriefShot {
+    static func run(page: String, out: String, step: Int?, sentence: Int) {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 1040, height: 780))
+        // On screen but invisible: off-screen windows don't get their animations composited.
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1040, height: 780), styleMask: .borderless,
+                              backing: .buffered, defer: false)
+        window.alphaValue = 0.01
+        window.ignoresMouseEvents = true
+        window.contentView = web
+        window.orderFrontRegardless()
+        let url = URL(fileURLWithPath: page)
+        web.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+        while web.isLoading { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+        // A hidden window gets no animation frames, so show every animation at its end state.
+        var script = "document.body.classList.add('window','yap');"
+            + "const s=document.createElement('style');s.textContent='*{transition:none!important;animation:none!important}';document.head.appendChild(s);"
+        if let step { script += "yapGo(\(step), \(sentence)); yapState('speaking');" }
+        web.evaluateJavaScript(script)
+        RunLoop.main.run(until: Date().addingTimeInterval(2.2))
+        var done = false
+        web.takeSnapshot(with: nil) { image, _ in
+            if let image, let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) {
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
+            }
+            done = true
+        }
+        while !done { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        exit(0)
     }
 }

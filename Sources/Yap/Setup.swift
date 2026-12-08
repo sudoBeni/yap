@@ -52,6 +52,7 @@ final class Setup: ObservableObject {
             }
             settings["hooks"] = hooks
             try Self.writeSettings(settings)
+            Self.installSkill()
         } catch {
             self.error = "Konnte die Claude-Einstellungen nicht schreiben: \(error.localizedDescription)"
         }
@@ -80,6 +81,18 @@ final class Setup: ObservableObject {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         try? (text.isEmpty ? "" : text + "\n").write(to: Self.memoryFile, atomically: true, encoding: .utf8)
         refresh()
+    }
+
+    // MARK: Skill
+
+    /// The yap-briefing skill, shipped in the app, into Claude's skills folder (updated on each connect).
+    static func installSkill() {
+        guard let source = Bundle.main.url(forResource: "yap-briefing", withExtension: nil) else { return }
+        let target = claude.appendingPathComponent("skills/yap-briefing")
+        let fm = FileManager.default
+        try? fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? fm.removeItem(at: target)
+        try? fm.copyItem(at: source, to: target)
     }
 
     // MARK: settings.json

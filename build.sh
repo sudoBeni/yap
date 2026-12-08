@@ -13,6 +13,9 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/Yap "$APP/Contents/MacOS/Yap"
 
+# The yap-briefing skill, installed into ~/.claude/skills when Yap connects.
+cp -R Skill/yap-briefing "$APP/Contents/Resources/"
+
 # App icon
 mkdir -p build/tmp
 swiftc -O Tools/icon/main.swift -o build/tmp/icon
