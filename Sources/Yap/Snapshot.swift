@@ -56,6 +56,7 @@ enum Snapshot {
         render(MenuView(), width: Island.menuWidth, to: folder + "/menu.png")
         render(MenuView(selected: "/x/yap"), width: Island.menuWidth, to: folder + "/menu-project.png")
         render(MenuView(selected: MenuView.historyKey), width: Island.menuWidth, to: folder + "/menu-history.png")
+        render(MenuView(selected: MenuView.briefingsKey), width: Island.menuWidth, to: folder + "/menu-briefings.png")
         exit(0)
     }
 

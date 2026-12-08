@@ -439,6 +439,7 @@ struct MenuView: View {
     /// The project's history shown in full, not just the last few.
     @State private var allHistory = false
     static let historyKey = "#history"
+    static let briefingsKey = "#briefings"
 
     init(selected: String? = nil) { _selected = State(initialValue: selected) }
 
@@ -450,12 +451,14 @@ struct MenuView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     if selected == Self.historyKey {
                         historyList
+                    } else if selected == Self.briefingsKey {
+                        briefingList
                     } else if let root = selected, let group = groups.first(where: { $0.root == root }) {
                         projectDetail(group)
                     } else {
                         if !groups.isEmpty { projectList }
-                        if !history.entries.isEmpty { recentHistory }
                         if !briefing.recent.isEmpty { briefings }
+                        if !history.entries.isEmpty { recentHistory }
                     }
                     if selected == nil && groups.isEmpty && briefing.recent.isEmpty && history.entries.isEmpty && setup.connected {
                         Text("Gerade ist nichts offen.")
@@ -724,32 +727,57 @@ struct MenuView: View {
     /// The last briefings, to open and play again.
     private var briefings: some View {
         VStack(alignment: .leading, spacing: 4) {
-            SectionLabel(text: "Briefings").padding(.bottom, 2)
-            ForEach(briefing.recent.prefix(5)) { item in
-                Hover { hovering in
-                    Button { Briefing.shared.open(URL(fileURLWithPath: item.path)) } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: "play.rectangle").font(.system(size: 12)).foregroundStyle(Color.accent)
-                            Text(item.title).font(.system(size: 13)).lineLimit(1)
-                            Spacer(minLength: 4)
-                            Text(RelativeDateTimeFormatter().localizedString(for: item.date, relativeTo: Date()))
-                                .font(.system(size: 11)).foregroundStyle(.white.opacity(0.4))
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 6)
-                        .background(hovering ? Color.surface : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help("Öffnen, um es abzuspielen · Rechtsklick für die Datei")
-                    .contextMenu {
-                        Button("Teilen (mit Ton) …") { Briefing.shared.share(item.path) }
-                        Button("Im Finder zeigen") { Briefing.shared.reveal(item.path) }
-                        Button("Im Browser öffnen") { Briefing.shared.openInBrowser(item.path) }
-                    }
+            HStack {
+                SectionLabel(text: "Briefings")
+                Spacer()
+                if briefing.recent.count > 3 {
+                    Button("Alle \(briefing.recent.count)") { selected = Self.briefingsKey }
+                        .buttonStyle(.plain).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.5))
+                }
+            }
+            .padding(.bottom, 2)
+            ForEach(briefing.recent.prefix(3)) { item in BriefingRow(item: item) }
+        }
+    }
+
+    /// Every briefing Yap keeps (in ~/Documents/Yap Briefings), by day.
+    private var briefingList: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Button { selected = nil } label: {
+                    Image(systemName: "chevron.left").font(.system(size: 12, weight: .semibold))
+                }
+                .buttonStyle(QuietButtonStyle())
+                .help("Zurück")
+                Text("Briefings").font(.system(size: 14, weight: .semibold))
+                Spacer()
+                Button { NSWorkspace.shared.open(BriefingExport.folder) } label: {
+                    HStack(spacing: 4) { Image(systemName: "folder"); Text("Ordner") }
+                }
+                .buttonStyle(.plain).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.5))
+                .help("~/Dokumente/Yap Briefings im Finder öffnen")
+            }
+            ForEach(Self.briefingsByDay(briefing.recent), id: \.day) { part in
+                VStack(alignment: .leading, spacing: 2) {
+                    SectionLabel(text: part.day).padding(.bottom, 2)
+                    ForEach(part.items) { item in BriefingRow(item: item) }
                 }
             }
         }
+    }
+
+    private static func briefingsByDay(_ items: [Briefing.Recent]) -> [(day: String, items: [Briefing.Recent])] {
+        let calendar = Calendar.current
+        var order: [String] = []
+        var groups: [String: [Briefing.Recent]] = [:]
+        for item in items {
+            let day = calendar.isDateInToday(item.date) ? "Heute"
+                : calendar.isDateInYesterday(item.date) ? "Gestern"
+                : item.date.formatted(.dateTime.weekday(.wide).day().month(.wide))
+            if groups[day] == nil { order.append(day) }
+            groups[day, default: []].append(item)
+        }
+        return order.map { ($0, groups[$0]!) }
     }
 
     private func dot(_ state: Session.State) -> some View {
@@ -912,6 +940,43 @@ struct HistoryRow: View {
                     NSPasteboard.general.setString(entry.text, forType: .string)
                 }
                 if !entry.heard { Button("Als angehört markieren") { History.shared.markHeard(entry.id) } }
+            }
+        }
+    }
+}
+
+/// A briefing in the menu: click to open it, ready to play.
+struct BriefingRow: View {
+    let item: Briefing.Recent
+
+    var body: some View {
+        Hover { hovering in
+            Button { Briefing.shared.open(URL(fileURLWithPath: item.path)) } label: {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: "play.rectangle").font(.system(size: 12)).foregroundStyle(Color.accent)
+                        .frame(height: 16)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(item.title).font(.system(size: 13)).lineLimit(2)
+                        if let project = item.project {
+                            Text(project).font(.system(size: 11)).foregroundStyle(.white.opacity(0.4)).lineLimit(1)
+                        }
+                    }
+                    Spacer(minLength: 4)
+                    Text(item.date.formatted(Calendar.current.isDateInToday(item.date)
+                                             ? .dateTime.hour().minute() : .dateTime.day().month(.abbreviated)))
+                        .font(.system(size: 11).monospacedDigit()).foregroundStyle(.white.opacity(0.4))
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .background(hovering ? Color.surface : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Öffnen, um es abzuspielen · Rechtsklick für die Datei")
+            .contextMenu {
+                Button("Teilen (mit Ton) …") { Briefing.shared.share(item.path) }
+                Button("Im Finder zeigen") { Briefing.shared.reveal(item.path) }
+                Button("Im Browser öffnen") { Briefing.shared.openInBrowser(item.path) }
             }
         }
     }

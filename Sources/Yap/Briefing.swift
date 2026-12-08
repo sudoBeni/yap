@@ -15,7 +15,14 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
         var path: String
         var title: String
         var date: Date
+        /// The project it came from.
+        var project: String?
         var id: String { path }
+    }
+
+    /// A page's own title (what it is about), else what's given.
+    private static func title(of path: String, fallback: String) -> String {
+        (try? String(contentsOfFile: path, encoding: .utf8)).flatMap(BriefingExport.pageTitle) ?? fallback
     }
 
     /// The last briefings, newest first, to open again from the menu.
@@ -39,9 +46,20 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
            let list = try? JSONDecoder().decode([Recent].self, from: data) {
             recent = list.filter { FileManager.default.fileExists(atPath: $0.path) }
             // Briefings from before the archive: keep them too, before their chat goes.
-            recent = recent.map { Recent(path: BriefingExport.keep(URL(fileURLWithPath: $0.path)).path, title: $0.title, date: $0.date) }
-            saveRecent()
+            recent = recent.map { Recent(path: BriefingExport.keep(URL(fileURLWithPath: $0.path)).path, title: $0.title, date: $0.date, project: $0.project) }
         }
+        // Named by what they are about (older entries were named by the chat), and every page in the
+        // archive is listed, also ones the list had already let go.
+        recent = recent.map { var r = $0; r.title = Self.title(of: r.path, fallback: r.title); return r }
+        let listed = Set(recent.map(\.path))
+        let archived = ((try? FileManager.default.contentsOfDirectory(at: BriefingExport.folder, includingPropertiesForKeys: [.creationDateKey])) ?? [])
+            .filter { $0.pathExtension == "html" && !$0.lastPathComponent.contains("(mit Ton)") && !listed.contains($0.path) }
+        for file in archived {
+            let date = (try? file.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
+            recent.append(Recent(path: file.path, title: Self.title(of: file.path, fallback: file.deletingPathExtension().lastPathComponent), date: date))
+        }
+        recent.sort { $0.date > $1.date }
+        saveRecent()
         // The page shows whether Yap is speaking, paused or done.
         let reader = Reader.shared
         Publishers.CombineLatest3(reader.$isActive, reader.$isPaused, reader.$isLoading)
@@ -58,10 +76,11 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
         self.session = session
         // Kept in ~/Documents/Yap Briefings, so it outlives the chat it came from.
         let url = BriefingExport.keep(source)
-        let title = session.title ?? session.project
+        let title = Self.title(of: url.path, fallback: session.title ?? session.project)
+        let project = session.bot?.name ?? Projects.shared.look(session.root, fallbackName: session.project).name
         recent.removeAll { $0.path == url.path }
-        recent.insert(Recent(path: url.path, title: title, date: Date()), at: 0)
-        recent = Array(recent.prefix(30))
+        recent.insert(Recent(path: url.path, title: title, date: Date(), project: project), at: 0)
+        recent = Array(recent.prefix(300))
         saveRecent()
         // One briefing at a time: a new one waits until the one playing is done (it's in the menu already).
         if Reader.shared.isBriefing { waiting = url } else { open(url) }
