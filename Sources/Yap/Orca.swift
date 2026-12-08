@@ -47,6 +47,20 @@ enum Orca {
         }
     }
 
+    /// Brings a session to the front. In Orca: its workspace (Orca opens it with the
+    /// tab you last had there; the CLI can't pick a single chat tab yet).
+    @MainActor
+    static func reveal(_ session: Session) {
+        guard let id = session.orca ?? session.orcaCandidate else { return activate(bundleID: session.app) }
+        activate(bundleID: session.app ?? bundleID)
+        Task {
+            guard let json = await run(["agent", "show", "orca_session_id:" + id, "--json"]),
+                  let result = json["result"] as? [String: Any],
+                  let worktree = (result["places"] as? [[String: Any]])?.first?["worktreeId"] as? String else { return }
+            _ = await run(["worktree", "activate", "--worktree", "id:" + worktree, "--json"])
+        }
+    }
+
     /// Brings the app a session runs in to the front: Orca, a terminal, an editor.
     static func activate(bundleID: String?) {
         guard let bundleID else { return }

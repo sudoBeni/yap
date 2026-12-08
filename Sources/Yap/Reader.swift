@@ -13,6 +13,8 @@ final class Reader: ObservableObject {
         case summary
         case along(thinking: Bool)
         case selection
+        /// A briefing page, played when you press play on it.
+        case briefing
     }
 
     struct Reading {
@@ -22,6 +24,8 @@ final class Reader: ObservableObject {
         var items: [UUID] = []
         var closed: [UUID] = []
         var locator: TextLocator?
+        /// For a briefing: where each step's text starts in `text`; the page follows the voice.
+        var stepStarts: [Int]?
     }
 
     @Published private(set) var current: Reading?
@@ -64,6 +68,23 @@ final class Reader: ObservableObject {
         enqueue(reading)
     }
 
+    /// A briefing page's steps, read one after the other from `step` on, the page moving along.
+    /// You pressed play, so it starts right away.
+    func brief(_ steps: [String], from step: Int, session: Session?) {
+        var text = ""
+        var starts: [Int] = []
+        for step in steps {
+            if !text.isEmpty { text += "\n\n" }
+            starts.append((text as NSString).length)
+            text += step
+        }
+        queue.removeAll { if case .along = $0.kind { true } else { false } }
+        let reading = Reading(kind: .briefing, text: text, session: session, stepStarts: starts)
+        start(reading, from: starts.indices.contains(step) ? starts[step] : 0)
+    }
+
+    var isBriefing: Bool { current?.kind == .briefing && (isActive || isPaused) }
+
     /// What the agent writes between its steps; only the newest few wait, so you stay with it.
     func readAlong(_ text: String, session: Session, thinking: Bool = false) {
         let reading = Reading(kind: .along(thinking: thinking), text: text, session: session)
@@ -95,11 +116,12 @@ final class Reader: ObservableObject {
 
     // MARK: Session
 
-    private func start(_ reading: Reading) {
+    /// - Parameter offset: where in the text to begin (a briefing's step).
+    private func start(_ reading: Reading, from offset: Int = 0) {
         halt()
         current = reading
         let isSummary = reading.kind == .summary
-        let engine = Settings.shared.makeEngine(rewrite: reading.kind == .selection)
+        let engine = Settings.shared.makeEngine(rewrite: reading.kind == .selection, bot: reading.session?.bot?.name)
         let cleanup = true
         let chunks = engine.isRemote
             ? Chunker.chunks(from: reading.text, cleanup: cleanup, firstLimit: 320, limit: 650)
@@ -122,7 +144,7 @@ final class Reader: ObservableObject {
         isActive = true
         if reading.kind == .selection { HighlightOverlay.shared.begin() }
         Island.shared.showReading()
-        play(0)
+        play(chunks.lastIndex { ($0.sentences.first?.source.location ?? 0) <= offset } ?? 0)
     }
 
     /// Stops the audio and forgets the reading, without touching the queue.
@@ -181,6 +203,7 @@ final class Reader: ObservableObject {
         HighlightOverlay.shared.end()
         isActive = false
         if !queue.isEmpty { return next() }
+        if reading?.kind == .briefing { Briefing.shared.finished() }
         guard reading?.kind == .summary else {
             current = nil
             return Island.shared.hideReading()
@@ -335,7 +358,7 @@ final class Reader: ObservableObject {
         message = "KI-Stimme ging nicht (\(SpeechError.short(error))). Weiter mit der Apple-Stimme."
         clips.values.forEach { $0.cancel() }
         clips = [:]
-        engine = Settings.shared.makeFallbackEngine()
+        engine = Settings.shared.makeFallbackEngine(bot: current?.session?.bot?.name)
         play(i, sentence: max(sentenceIndex, 0))
     }
 
@@ -378,6 +401,13 @@ final class Reader: ObservableObject {
         sentenceIndex = sentence
         let s = chunks[index].sentences[sentence]
         sentenceRange = s.spoken
+        if let starts = current?.stepStarts, let step = starts.lastIndex(where: { $0 <= s.source.location }) {
+            // Which sentence of its step this is, so the page can point at what it is about.
+            let end = step + 1 < starts.count ? starts[step + 1] : Int.max
+            let ordinal = chunks.flatMap(\.sentences).filter { $0.source.location >= starts[step] && $0.source.location < end
+                && $0.source.location < s.source.location }.count
+            Briefing.shared.go(step, sentence: ordinal)
+        }
         HighlightOverlay.shared.highlight(current?.locator?.rects(for: s.source) ?? [])
     }
 

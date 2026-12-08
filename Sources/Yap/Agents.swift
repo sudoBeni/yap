@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import NaturalLanguage
 
 /// A Claude Code session Yap has heard from.
 struct Session: Identifiable, Equatable {
@@ -18,6 +19,12 @@ struct Session: Identifiable, Equatable {
     /// Bundle id of the app it runs in, to bring it forward.
     var app: String?
     var transcript: String?
+    /// The language you prompt in; step texts in another one are the agent's notes to itself.
+    var language: NLLanguage?
+    /// The last reply, to confirm the Orca chat with.
+    var lastReply: String?
+    /// The Orca bot it is, if it is one: it reads everything, in its own voice.
+    var bot: Bot?
     var state: State = .working
     var since = Date()
 
@@ -41,6 +48,19 @@ final class Agents: ObservableObject {
     private var tails: [String: TranscriptTail] = [:]
     /// The session you last prompted; reading along follows it.
     private var followed: String?
+    /// Confirmed Orca chats by session id, kept across restarts so answers still reach them.
+    private var orcaChats: [String: String] = UserDefaults.standard.dictionary(forKey: "orcaChats") as? [String: String] ?? [:]
+
+    /// The Orca chat a session runs in, if confirmed, even for sessions no longer listed.
+    func orcaChat(for id: String) -> String? { sessions[id]?.orca ?? orcaChats[id] }
+
+    /// Confirms the Orca chat now if it isn't yet (before sending answers).
+    func ensureOrca(for id: String) async -> String? {
+        if let orca = orcaChat(for: id) { return orca }
+        guard let session = sessions[id], let candidate = session.orcaCandidate, let reply = session.lastReply else { return nil }
+        await confirmOrca(candidate, session: id, reply: reply, attempts: 1)
+        return orcaChat(for: id)
+    }
 
     var waiting: [Session] { sessions.values.filter { $0.state == .waiting } }
 
@@ -133,6 +153,8 @@ final class Agents: ObservableObject {
         var session = sessions[id] ?? Session(id: id, cwd: event["cwd"] as? String ?? "",
                                               root: event["root"] as? String ?? event["cwd"] as? String ?? "")
         session.orcaCandidate = event["orca"] as? String ?? session.orcaCandidate
+        if session.orca == nil { session.orca = orcaChats[id] }
+        if session.bot == nil { session.bot = Bot.at(session.cwd) }
         session.app = event["app"] as? String ?? session.app
         session.transcript = event["transcript_path"] as? String ?? session.transcript
         if session.title == nil, let prompt = event["prompt"] as? String {
@@ -145,7 +167,12 @@ final class Agents: ObservableObject {
         case "UserPromptSubmit":
             session.state = .working
             session.since = Date()
-            followed = id
+            // A bot runs on its own; reading along stays with the session you prompted.
+            if session.bot == nil { followed = id }
+            if let prompt = event["prompt"] as? String, !prompt.hasPrefix("Antworten aus Yap"),
+               let language = StepFilter.language(of: prompt) {
+                session.language = language
+            }
             if let delivered = event["delivered"] as? [String] { Items.shared.markDelivered(delivered) }
         case "Notification":
             let type = event["notification_type"] as? String ?? ""
@@ -173,6 +200,7 @@ final class Agents: ObservableObject {
         if name == "UserPromptSubmit", let path = session.transcript { follow(id, transcript: path) }
         if name == "Stop" {
             let text = event["last_assistant_message"] as? String
+            if let text { sessions[id]?.lastReply = text }
             if session.orca == nil, let candidate = session.orcaCandidate, let text {
                 Task { await confirmOrca(candidate, session: id, reply: text) }
             }
@@ -182,13 +210,16 @@ final class Agents: ObservableObject {
 
     /// Takes the Orca chat as this session's once Orca's last reply there is
     /// the one this session just gave; then also its title from Orca.
-    private func confirmOrca(_ orca: String, session id: String, reply: String) async {
+    private func confirmOrca(_ orca: String, session id: String, reply: String, attempts: Int = 6) async {
         func key(_ text: String) -> String { String(text.filter { $0.isLetter || $0.isNumber }.prefix(80)) }
-        for attempt in 0..<3 {
+        for attempt in 0..<attempts {
             if attempt > 0 { try? await Task.sleep(for: .seconds(1.5)) }
             guard let chat = await Orca.chat(orca) else { continue }
             guard let last = chat.lastMessage, !key(last).isEmpty, key(last) == key(reply) else { continue }
             sessions[id]?.orca = orca
+            orcaChats[id] = orca
+            if orcaChats.count > 300 { orcaChats = Dictionary(uniqueKeysWithValues: orcaChats.suffix(200).map { ($0.key, $0.value) }) }
+            UserDefaults.standard.set(orcaChats, forKey: "orcaChats")
             if let title = chat.title { sessions[id]?.title = title }
             return
         }
@@ -196,9 +227,22 @@ final class Agents: ObservableObject {
 
     /// A reply is complete: read its report and take its items.
     private func finished(_ session: Session, text: String?) {
-        guard let text, let reply = Reply.parse(text) else { return }
+        guard let text else { return }
+        // A bot: its whole reply is read, there's no Yap block to go by.
+        if session.bot != nil {
+            let (items, closed) = Reply.parse(text).map { Items.shared.take($0, from: session) } ?? ([], [])
+            let spoken = Bot.spoken(text)
+            guard Settings.shared.announce, !spoken.isEmpty else { return }
+            Reader.shared.announce(spoken, session: session, items: items.map(\.id), closed: closed.map(\.id))
+            return
+        }
+        guard let reply = Reply.parse(text) else { return }
         lastHeard = Date()
         let (items, closed) = Items.shared.take(reply, from: session)
+        // A briefing opens, ready to play when you are; the short summary is read as usual.
+        if let brief = reply.brief, FileManager.default.fileExists(atPath: brief) {
+            Briefing.shared.present(URL(fileURLWithPath: brief), session: session)
+        }
         guard Settings.shared.announce else { return }
         Reader.shared.announce(reply.say, session: session, items: items.map(\.id), closed: closed.map(\.id))
     }
@@ -218,9 +262,11 @@ final class Agents: ObservableObject {
                     self.sessions[id] = session
                 }
                 let mode = Settings.shared.live
-                guard mode != .off, Settings.shared.announce, self.followed == id else { return }
+                // Bots are read in full, also between their steps; others as reading along is set.
+                guard Settings.shared.announce, session.bot != nil || (mode != .off && self.followed == id) else { return }
                 switch update {
-                case .message(let text): Reader.shared.readAlong(text, session: session)
+                case .message(let text):
+                    if StepFilter.isForYou(text, language: session.language) { Reader.shared.readAlong(text, session: session) }
                 case .thinking(let text): if mode == .thinking { Reader.shared.readAlong(text, session: session, thinking: true) }
                 case .activity: break
                 }
@@ -317,5 +363,25 @@ final class TranscriptTail {
                 }
             }
         }
+    }
+}
+
+/// Tells the step texts meant for you ("Ich prüfe jetzt die Tests.") from the agent's
+/// notes to itself ("Now check the config.").
+enum StepFilter {
+    static func language(of text: String) -> NLLanguage? {
+        let recognizer = NLLanguageRecognizer()
+        recognizer.processString(text)
+        guard let (language, confidence) = recognizer.languageHypotheses(withMaximum: 1).first, confidence > 0.6 else { return nil }
+        return language
+    }
+
+    static func isForYou(_ text: String, language: NLLanguage?) -> Bool {
+        let words = text.split(whereSeparator: \.isWhitespace).count
+        // In another language than you write in: a note to itself.
+        if let language, words >= 4, let own = Self.language(of: text), own != language { return false }
+        // Typical English notes to itself ("Now the config.", "Let me check …").
+        let notes = #"^(now|next|let me|let's|i'll|i will|i need|i should|okay|ok|good|great|hmm|wait|actually|perfect|alright)\b"#
+        return text.range(of: notes, options: [.regularExpression, .caseInsensitive]) == nil
     }
 }

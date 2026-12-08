@@ -31,14 +31,22 @@ enum Hook {
         if let app = env["__CFBundleIdentifier"] { event["app"] = app }
 
         var context: String?
+        // An Orca bot's replies go to its chat: no Yap block there, Yap reads them whole.
+        let bot = Bot.at(cwd) != nil
+        if bot { event["bot"] = true }
         switch name {
-        case "SessionStart":
+        case "SessionStart" where !bot:
             context = instructions + openItemsContext(root: root)
         case "UserPromptSubmit":
             let (text, ids) = pendingAnswers(root: root, session: session)
             if let text {
                 context = text
                 event["delivered"] = ids
+            }
+            // A bot session started before this rule still has the instructions: take them back.
+            if bot { context = [context, noBlock].compactMap { $0 }.joined(separator: "\n\n") }
+            if !bot, let prompt = payload["prompt"] as? String, asksForPage(prompt) {
+                context = [context, showMe].compactMap { $0 }.joined(separator: "\n\n")
             }
         default: break
         }
@@ -87,11 +95,32 @@ enum Hook {
         nothing is open. Items already in the open list below stay open on their own: don't list them again. \
         The part after :: is shown on request, so make it enough to decide or act without scrolling back.
 
+        brief: only with the yap-briefing skill, the absolute path of the briefing page.
+
         done: one line per open item (see the list below, by its #ref) that is now finished or answered and acted on.
 
         The user answers in Yap; the answers come to you as a message starting with "Antworten aus Yap" or as \
         context with their next prompt. Mid-turn messages need no block. The block doubles as a canary: if it is \
         missing, the user knows these instructions are lost.
+        """
+
+    /// The code word for a page: "Yap" together with "zeig (mir)" or "show (me)", in any order:
+    /// "Yap, zeig mir …", "zeige mir … Yap", "yap show me …", "show me … yap".
+    static func asksForPage(_ prompt: String) -> Bool {
+        if prompt.hasPrefix("Antworten aus Yap") { return false }
+        let options: NSString.CompareOptions = [.regularExpression, .caseInsensitive]
+        return prompt.range(of: #"\byap\b"#, options: options) != nil
+            && prompt.range(of: #"\b(zeig|zeige|show)\b"#, options: options) != nil
+    }
+
+    private static let noBlock = """
+        You are an Orca bot: don't end your replies with a <yap> block (ignore earlier instructions to). \
+        Yap reads your whole reply aloud as it is.
+        """
+
+    private static let showMe = """
+        The user said Yap's code word ("Yap" with "zeig mir" / "show me"): answer this request with a narrated \
+        page from the yap-briefing skill (built by a subagent), even if words would do.
         """
 
     private static func openItemsContext(root: String) -> String {

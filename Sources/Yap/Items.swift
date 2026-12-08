@@ -138,7 +138,7 @@ final class Items: ObservableObject {
         let comment = comments[key]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !answers.isEmpty || !comment.isEmpty else { return }
         let text = AnswerText.compose(answers, comment: comment)
-        let orca = session?.orca
+        let sessionID = session?.id ?? answers.first?.sessionID ?? key
         update { items in
             for answer in answers {
                 guard let i = items.firstIndex(where: { $0.id == answer.id }) else { continue }
@@ -153,7 +153,7 @@ final class Items: ObservableObject {
         sending.insert(key)
         Task {
             var delivered = false
-            if let orca { delivered = await Orca.send(text, to: orca) }
+            if let orca = await Agents.shared.ensureOrca(for: sessionID) { delivered = await Orca.send(text, to: orca) }
             sending.remove(key)
             if delivered {
                 markDelivered(answers.map(\.id.uuidString))

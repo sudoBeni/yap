@@ -34,6 +34,9 @@ struct ReadingView: View {
 
     private var header: some View {
         HStack(spacing: 8) {
+            if let bot = reader.current?.session?.bot {
+                BotAvatar(bot: bot, size: 28)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(titleColor)
                 if let subtitle {
@@ -48,7 +51,7 @@ struct ReadingView: View {
                     .help(reader.queue.count == 1 ? "Noch eine Ansage wartet" : "\(reader.queue.count) Ansagen warten")
             }
             if let session = reader.current?.session, session.app != nil {
-                Button { Orca.activate(bundleID: session.app) } label: {
+                Button { Orca.reveal(session) } label: {
                     Image(systemName: "arrow.up.forward")
                 }
                 .buttonStyle(QuietButtonStyle())
@@ -62,10 +65,12 @@ struct ReadingView: View {
 
     private var title: String {
         guard let reading = reader.current else { return "Yap" }
+        if let bot = reading.session?.bot { return bot.name }
         switch reading.kind {
         case .summary: return reader.isFinished ? "Fertig" : "Zusammenfassung"
         case .along(let thinking): return thinking ? "Denkt nach" : "Liest mit"
         case .selection: return reader.isLoading ? "Stimme lädt …" : "Markierter Text"
+        case .briefing: return "Briefing"
         }
     }
 
@@ -76,6 +81,7 @@ struct ReadingView: View {
 
     private var subtitle: String? {
         guard let session = reader.current?.session else { return nil }
+        if session.bot != nil { return session.title.map { "Bot · \($0)" } ?? "Bot" }
         return session.title.map { "\(session.project) · \($0)" } ?? session.project
     }
 }
@@ -370,6 +376,7 @@ struct MenuView: View {
     @ObservedObject private var items = Items.shared
     @ObservedObject private var settings = Settings.shared
     @ObservedObject private var setup = Setup.shared
+    @ObservedObject private var briefing = Briefing.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -379,7 +386,8 @@ struct MenuView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     if !agents.sessions.isEmpty { sessions }
                     if !items.byProject.isEmpty { openItems }
-                    if agents.sessions.isEmpty && items.byProject.isEmpty && setup.connected {
+                    if !briefing.recent.isEmpty { briefings }
+                    if agents.sessions.isEmpty && items.byProject.isEmpty && briefing.recent.isEmpty && setup.connected {
                         Text("Gerade ist nichts offen.")
                             .font(.system(size: 12)).foregroundStyle(.white.opacity(0.45))
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -409,10 +417,11 @@ struct MenuView: View {
             .padding(.bottom, 2)
             ForEach(agents.sorted.prefix(6)) { session in
                 Hover { hovering in
-                    Button { Orca.activate(bundleID: session.app) } label: {
+                    Button { Orca.reveal(session) } label: {
                         HStack(spacing: 10) {
                             dot(session.state)
-                            Text(session.project).font(.system(size: 13, weight: .medium)).lineLimit(1).layoutPriority(1)
+                            if let bot = session.bot { BotAvatar(bot: bot, size: 18) }
+                            Text(session.bot?.name ?? session.project).font(.system(size: 13, weight: .medium)).lineLimit(1).layoutPriority(1)
                             if let title = session.title {
                                 Text(title).font(.system(size: 12)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
                             }
@@ -428,6 +437,32 @@ struct MenuView: View {
                     }
                     .buttonStyle(.plain)
                     .help("Zur Session")
+                }
+            }
+        }
+    }
+
+    /// The last briefings, to open and play again.
+    private var briefings: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            SectionLabel(text: "Briefings").padding(.bottom, 2)
+            ForEach(briefing.recent.prefix(4)) { item in
+                Hover { hovering in
+                    Button { Briefing.shared.open(URL(fileURLWithPath: item.path)) } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "play.rectangle").font(.system(size: 12)).foregroundStyle(Color.accent)
+                            Text(item.title).font(.system(size: 13)).lineLimit(1)
+                            Spacer(minLength: 4)
+                            Text(RelativeDateTimeFormatter().localizedString(for: item.date, relativeTo: Date()))
+                                .font(.system(size: 11)).foregroundStyle(.white.opacity(0.4))
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .background(hovering ? Color.surface : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Öffnen, um es abzuspielen")
                 }
             }
         }
@@ -528,5 +563,26 @@ struct MenuView: View {
             .font(.system(size: 12))
             .foregroundStyle(.white.opacity(0.6))
         }
+    }
+}
+
+/// An Orca bot's face: its avatar, or its initial when it has none.
+struct BotAvatar: View {
+    let bot: Bot
+    var size: CGFloat
+
+    var body: some View {
+        Group {
+            if let image = bot.image {
+                Image(nsImage: image).resizable().interpolation(.high).scaledToFill()
+            } else {
+                Text(bot.name.prefix(1).uppercased())
+                    .font(.system(size: size * 0.5, weight: .bold))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.surface)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
     }
 }
