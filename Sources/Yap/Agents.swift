@@ -233,8 +233,10 @@ final class Agents: ObservableObject {
         if session.bot != nil {
             let (items, closed) = Reply.parse(text).map { Items.shared.take($0, from: session) } ?? ([], [])
             let spoken = Bot.spoken(text)
-            guard Settings.shared.announce, !spoken.isEmpty else { return }
-            Reader.shared.announce(spoken, session: session, items: items.map(\.id), closed: closed.map(\.id))
+            guard !spoken.isEmpty else { return }
+            let entry = History.shared.record(spoken, session: session)
+            guard Settings.shared.announce else { return }
+            Reader.shared.announce(spoken, session: session, items: items.map(\.id), closed: closed.map(\.id), history: entry)
             return
         }
         guard let reply = Reply.parse(text) else { return }
@@ -244,8 +246,10 @@ final class Agents: ObservableObject {
         if let brief = reply.brief, FileManager.default.fileExists(atPath: brief) {
             Briefing.shared.present(URL(fileURLWithPath: brief), session: session)
         }
+        // Kept even when muted: it waits in the menu as unheard.
+        let entry = reply.say.isEmpty ? nil : History.shared.record(reply.say, session: session)
         guard Settings.shared.announce else { return }
-        Reader.shared.announce(reply.say, session: session, items: items.map(\.id), closed: closed.map(\.id))
+        Reader.shared.announce(reply.say, session: session, items: items.map(\.id), closed: closed.map(\.id), history: entry)
     }
 
     // MARK: Reading along

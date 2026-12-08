@@ -28,6 +28,8 @@ final class Reader: ObservableObject {
         var stepStarts: [Int]?
         /// "Aus <project>." is already in front of the text.
         var introduced = false
+        /// A summary's entry in the history; read to the end, it counts as heard.
+        var historyID: UUID?
 
         /// The project it comes from (a bot counts as its own): readings are kept apart by it.
         var project: String? { session.map { $0.bot?.folder ?? $0.root } }
@@ -92,9 +94,9 @@ final class Reader: ObservableObject {
 
     /// An agent's summary at the end of a reply. Step messages still waiting
     /// are dropped: the summary covers them.
-    func announce(_ text: String, session: Session, items: [UUID], closed: [UUID]) {
+    func announce(_ text: String, session: Session, items: [UUID], closed: [UUID], history: UUID? = nil) {
         queue.removeAll { if case .along = $0.kind, $0.session?.id == session.id { true } else { false } }
-        let reading = Reading(kind: .summary, text: text, session: session, items: items, closed: closed)
+        let reading = Reading(kind: .summary, text: text, session: session, items: items, closed: closed, historyID: history)
         // The summary takes over from a step of the same session; another session's waits its turn.
         if case .along = current?.kind, isActive, current?.session?.id == session.id {
             return start(reading)
@@ -162,9 +164,40 @@ final class Reader: ObservableObject {
     /// goes back to the inbox (from the start), so projects never mix.
     func hear(_ project: String) {
         let picked = inbox.filter { ($0.project ?? "") == project }
-        guard let first = picked.first else { return }
         inbox.removeAll { ($0.project ?? "") == project }
-        if let current, isActive, !isFinished, current.kind == .summary {
+        play(picked)
+    }
+
+    /// Everything of a project you haven't heard yet (also what came while Yap was muted,
+    /// stopped or closed), oldest first.
+    func hearUnheard(root: String) {
+        let live = inbox.filter { $0.session?.root == root }
+        inbox.removeAll { $0.session?.root == root }
+        var readings: [Reading] = []
+        for entry in History.shared.unheard(root: root) {
+            readings.append(live.first { $0.historyID == entry.id } ?? reading(entry))
+        }
+        readings += live.filter { $0.historyID == nil }
+        play(readings)
+    }
+
+    /// One summary from the history, heard again.
+    func hear(entry: History.Entry) {
+        let live = inbox.first { $0.historyID == entry.id }
+        inbox.removeAll { $0.historyID == entry.id }
+        play([live ?? reading(entry)])
+    }
+
+    private func reading(_ entry: History.Entry) -> Reading {
+        Reading(kind: .summary, text: entry.text, session: History.shared.session(entry), historyID: entry.id)
+    }
+
+    /// Readings you picked, now, one after the other. What was being read goes back to the
+    /// inbox (from the start), so projects never mix.
+    private func play(_ picked: [Reading]) {
+        guard let first = picked.first else { return }
+        if let current, isActive, !isFinished, current.kind == .summary,
+           !picked.contains(where: { $0.historyID != nil && $0.historyID == current.historyID }) {
             inbox.insert(current, at: 0)
         }
         queue.removeAll { if case .along = $0.kind { true } else { false } }
@@ -278,6 +311,7 @@ final class Reader: ObservableObject {
         HighlightOverlay.shared.end()
         isActive = false
         if reading?.kind == .briefing { Briefing.shared.finished() }
+        if reading?.kind == .summary, let id = reading?.historyID { History.shared.markHeard(id) }
         if !queue.isEmpty { return next() }
         if Settings.shared.continueProjects, let project = inbox.first?.project { return hear(project) }
         guard reading?.kind == .summary else {

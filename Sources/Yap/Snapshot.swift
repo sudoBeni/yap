@@ -39,8 +39,23 @@ enum Snapshot {
             .init(kind: .summary, text: "Die Startseite ist fertig, offen ist nur noch das Logo.", session: web),
             .init(kind: .summary, text: "Die Tests für den Hook sind grün.", session: yap),
         ])
+        let now = Date()
+        func entry(_ minutes: Double, _ root: String, _ title: String?, _ text: String, heard: Bool = true) -> History.Entry {
+            History.Entry(date: now.addingTimeInterval(-minutes * 60), root: root, cwd: root, sessionID: nil,
+                          title: title, text: text, heard: heard)
+        }
+        History.shared.preview([
+            entry(60 * 26, "/x/beerapp", "Runden-Ansicht", "Gestern habe ich die Datenbank auf die neue Struktur umgezogen."),
+            entry(90, "/x/website", "Neue Startseite", "Das Menü klappt jetzt auf dem Handy richtig auf."),
+            entry(40, "/x/beerapp", "Runden-Ansicht aufräumen", "Die Liste ist jetzt nach Datum gruppiert, die Tests laufen durch."),
+            entry(12, "/x/yap", "Hook testen", "Der Hook läuft jetzt in zehn Millisekunden durch.", heard: false),
+            entry(8, "/x/website", "Neue Startseite", "Die Startseite ist fertig, offen ist nur noch das Logo.", heard: false),
+            entry(3, "/x/yap", "Hook testen", "Die Tests für den Hook sind grün.", heard: false),
+        ])
         render(ReadingView(), width: Island.readingWidth, to: folder + "/reading.png")
         render(MenuView(), width: Island.menuWidth, to: folder + "/menu.png")
+        render(MenuView(selected: "/x/yap"), width: Island.menuWidth, to: folder + "/menu-project.png")
+        render(MenuView(selected: MenuView.historyKey), width: Island.menuWidth, to: folder + "/menu-history.png")
         exit(0)
     }
 

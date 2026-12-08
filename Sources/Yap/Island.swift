@@ -225,6 +225,7 @@ final class IslandPanel: NSPanel {
 private struct IslandView: View {
     @ObservedObject private var island = Island.shared
     @ObservedObject private var reader = Reader.shared
+    @ObservedObject private var history = History.shared
     @ObservedObject private var agents = Agents.shared
     @ObservedObject private var items = Items.shared
 
@@ -306,9 +307,9 @@ private struct IslandView: View {
             ProgressView().controlSize(.mini)
         } else if reader.isPaused {
             Image(systemName: "pause.fill").font(.system(size: 10)).foregroundStyle(Color.accent)
-        } else if !reader.inbox.isEmpty {
-            // Other projects have something to say: how many, in the first one's color.
-            count(reader.inbox.count, color: Color.project(reader.inbox.first?.project ?? ""))
+        } else if let first = unheard.first {
+            // Summaries not heard yet (other projects', or from while muted): how many, in the oldest one's color.
+            count(unheard.count, color: Color.project(first.root))
         } else if !agents.waiting.isEmpty {
             count(agents.waiting.count, color: .waiting)
         } else if agents.sessions.values.contains(where: { $0.state == .working }) {
@@ -316,6 +317,10 @@ private struct IslandView: View {
         } else if !items.open.isEmpty {
             count(items.open.count, color: .white.opacity(0.7))
         }
+    }
+
+    private var unheard: [History.Entry] {
+        history.entries.filter { !$0.heard && !(reader.isActive && reader.current?.historyID == $0.id) }
     }
 
     private func count(_ n: Int, color: Color) -> some View {

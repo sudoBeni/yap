@@ -433,8 +433,14 @@ struct MenuView: View {
     @ObservedObject private var briefing = Briefing.shared
     @ObservedObject private var reader = Reader.shared
     @ObservedObject private var projects = Projects.shared
-    /// The project opened from the list; nil shows the list.
+    @ObservedObject private var history = History.shared
+    /// The project opened from the list (or the whole history); nil shows the list.
     @State private var selected: String?
+    /// The project's history shown in full, not just the last few.
+    @State private var allHistory = false
+    static let historyKey = "#history"
+
+    init(selected: String? = nil) { _selected = State(initialValue: selected) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -442,13 +448,16 @@ struct MenuView: View {
             if setup.yappyInstructions { yappyBanner }
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    if let root = selected, let group = groups.first(where: { $0.root == root }) {
+                    if selected == Self.historyKey {
+                        historyList
+                    } else if let root = selected, let group = groups.first(where: { $0.root == root }) {
                         projectDetail(group)
                     } else {
                         if !groups.isEmpty { projectList }
+                        if !history.entries.isEmpty { recentHistory }
                         if !briefing.recent.isEmpty { briefings }
                     }
-                    if selected == nil && groups.isEmpty && briefing.recent.isEmpty && setup.connected {
+                    if selected == nil && groups.isEmpty && briefing.recent.isEmpty && history.entries.isEmpty && setup.connected {
                         Text("Gerade ist nichts offen.")
                             .font(.system(size: 12)).foregroundStyle(.white.opacity(0.45))
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -468,7 +477,7 @@ struct MenuView: View {
             items.reload()
             setup.refresh()
         }
-        .onDisappear { selected = nil }
+        .onDisappear { selected = nil; allHistory = false }
     }
 
     // MARK: Projects
@@ -479,6 +488,8 @@ struct MenuView: View {
         var sessions: [Session] = []
         var items: [OpenItem] = []
         var waiting: Reader.Waiting?
+        /// Summaries not heard to the end yet.
+        var unheard = 0
         var id: String { root }
         var bot: Bot? { sessions.first?.bot }
         var name: String { bot?.name ?? Projects.shared.look(root).name }
@@ -496,8 +507,11 @@ struct MenuView: View {
             let root = waiting.session?.root ?? waiting.id
             byRoot[root, default: ProjectGroup(root: root)].waiting = waiting
         }
+        for root in history.unheardRoots {
+            byRoot[root, default: ProjectGroup(root: root)].unheard = history.unheard(root: root).count
+        }
         func rank(_ g: ProjectGroup) -> Int {
-            if g.waiting != nil { return 0 }
+            if g.waiting != nil || g.unheard > 0 { return 0 }
             if g.isWaiting { return 1 }
             if g.isWorking { return 2 }
             return g.items.isEmpty ? 4 : 3
@@ -525,9 +539,9 @@ struct MenuView: View {
                                     .foregroundStyle(group.isWaiting ? Color.waiting : .white.opacity(0.45)).lineLimit(1)
                             }
                             Spacer(minLength: 6)
-                            if let waiting = group.waiting {
-                                badge("\(waiting.readings.count)", symbol: "speaker.wave.2.fill", color: Color.project(group.root))
-                                    .help("Neue Meldungen")
+                            if group.unheard > 0 {
+                                badge("\(group.unheard)", symbol: "speaker.wave.2.fill", color: Color.project(group.root))
+                                    .help("Noch nicht angehört")
                             }
                             if group.decisions > 0 {
                                 badge("\(group.decisions)", symbol: "questionmark", color: .waiting).help("Offene Entscheidungen")
@@ -552,7 +566,7 @@ struct MenuView: View {
 
     private func status(_ group: ProjectGroup) -> String {
         if group.isWaiting { return "wartet auf dich" }
-        if group.waiting != nil { return "hat dir etwas zu sagen" }
+        if group.unheard > 0 { return group.unheard == 1 ? "1 Meldung nicht angehört" : "\(group.unheard) Meldungen nicht angehört" }
         if let working = group.sessions.first(where: { $0.state == .working }) { return "arbeitet" + (working.title.map { " · " + $0 } ?? "") }
         if let title = group.sessions.first?.title { return title }
         return group.items.isEmpty ? "ruhig" : "offene Punkte"
@@ -582,26 +596,31 @@ struct MenuView: View {
                 Text(group.name).font(.system(size: 14, weight: .semibold)).lineLimit(1)
                 Spacer()
             }
-            if let waiting = group.waiting {
-                Hover { hovering in
-                    Button { reader.hear(waiting.id) } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: "play.fill").font(.system(size: 11)).foregroundStyle(Color.project(group.root))
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(waiting.readings.count == 1 ? "Neue Meldung" : "\(waiting.readings.count) neue Meldungen")
+            let unheard = history.unheard(root: group.root)
+            if !unheard.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Hover { hovering in
+                        Button { reader.hearUnheard(root: group.root) } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "play.fill").font(.system(size: 11)).foregroundStyle(Color.project(group.root))
+                                Text(unheard.count == 1 ? "1 Meldung nicht angehört" : "\(unheard.count) Meldungen nicht angehört")
                                     .font(.system(size: 13, weight: .medium))
-                                Text(waiting.readings.last?.text ?? "").font(.system(size: 12))
-                                    .foregroundStyle(.white.opacity(0.45)).lineLimit(2)
+                                Spacer(minLength: 4)
+                                Text(unheard.count == 1 ? "Anhören" : "Alle anhören").font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(Color.project(group.root))
                             }
-                            Spacer(minLength: 4)
+                            .padding(10)
+                            .background(Color.project(group.root).opacity(hovering ? 0.2 : 0.12),
+                                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .contentShape(Rectangle())
                         }
-                        .padding(10)
-                        .background(Color.project(group.root).opacity(hovering ? 0.2 : 0.12),
-                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .contentShape(Rectangle())
+                        .buttonStyle(.plain)
+                        .help("Der Reihe nach vorlesen, die älteste zuerst")
                     }
-                    .buttonStyle(.plain)
-                    .help("Jetzt vorlesen")
+                    ForEach(unheard) { entry in HistoryRow(entry: entry, showProject: false) }
+                    Button("Alle als angehört markieren") { history.markAllHeard(root: group.root) }
+                        .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(.white.opacity(0.4))
+                        .padding(.leading, 8).padding(.top, 2)
                 }
             }
             if !group.sessions.isEmpty {
@@ -638,7 +657,68 @@ struct MenuView: View {
                     }
                 }
             }
+            let heard = history.heard(root: group.root)
+            if !heard.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    SectionLabel(text: "Verlauf", trailing: "\(heard.count)").padding(.bottom, 2)
+                    ForEach(heard.prefix(allHistory ? 200 : 6)) { entry in HistoryRow(entry: entry, showProject: false) }
+                    if heard.count > 6 && !allHistory {
+                        Button("Alle \(heard.count) zeigen") { allHistory = true }
+                            .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(.white.opacity(0.45))
+                            .padding(.leading, 8).padding(.top, 2)
+                    }
+                }
+            }
         }
+    }
+
+    /// The last summaries from all projects, to hear again.
+    private var recentHistory: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                SectionLabel(text: "Zuletzt gesagt")
+                Spacer()
+                Button("Alle") { selected = Self.historyKey }
+                    .buttonStyle(.plain).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.5))
+            }
+            .padding(.bottom, 2)
+            ForEach(history.recent.prefix(4)) { entry in HistoryRow(entry: entry, showProject: true) }
+        }
+    }
+
+    /// Everything Yap was told, newest first, by day.
+    private var historyList: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Button { selected = nil } label: {
+                    Image(systemName: "chevron.left").font(.system(size: 12, weight: .semibold))
+                }
+                .buttonStyle(QuietButtonStyle())
+                .help("Zurück")
+                Text("Verlauf").font(.system(size: 14, weight: .semibold))
+                Spacer()
+            }
+            ForEach(Self.byDay(Array(history.recent.prefix(150))), id: \.day) { part in
+                VStack(alignment: .leading, spacing: 2) {
+                    SectionLabel(text: part.day).padding(.bottom, 2)
+                    ForEach(part.entries) { entry in HistoryRow(entry: entry, showProject: true) }
+                }
+            }
+        }
+    }
+
+    private static func byDay(_ entries: [History.Entry]) -> [(day: String, entries: [History.Entry])] {
+        let calendar = Calendar.current
+        var order: [String] = []
+        var groups: [String: [History.Entry]] = [:]
+        for entry in entries {
+            let day = calendar.isDateInToday(entry.date) ? "Heute"
+                : calendar.isDateInYesterday(entry.date) ? "Gestern"
+                : entry.date.formatted(.dateTime.weekday(.wide).day().month(.wide))
+            if groups[day] == nil { order.append(day) }
+            groups[day, default: []].append(entry)
+        }
+        return order.map { ($0, groups[$0]!) }
     }
 
     /// The last briefings, to open and play again.
@@ -773,5 +853,66 @@ struct BotAvatar: View {
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
+    }
+}
+
+/// One summary in the history: click to hear it (again).
+struct HistoryRow: View {
+    let entry: History.Entry
+    var showProject: Bool
+    @ObservedObject private var reader = Reader.shared
+
+    private var playing: Bool { reader.current?.historyID == entry.id && (reader.isActive || reader.isPaused) }
+
+    var body: some View {
+        Hover { hovering in
+            Button { reader.hear(entry: entry) } label: {
+                HStack(alignment: .top, spacing: 10) {
+                    Group {
+                        if showProject {
+                            ProjectIcon(root: entry.root, bot: Bot.at(entry.cwd), size: 18)
+                        } else {
+                            Image(systemName: playing ? "waveform" : hovering ? "play.fill" : entry.heard ? "text.bubble" : "circle.fill")
+                                .font(.system(size: entry.heard || playing || hovering ? 11 : 7))
+                                .foregroundStyle(entry.heard && !playing ? Color.white.opacity(0.35) : Color.project(entry.root))
+                                .frame(width: 18, height: 18)
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            if showProject {
+                                Text(History.shared.name(entry)).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                                if !entry.heard { Circle().fill(Color.project(entry.root)).frame(width: 6, height: 6) }
+                            } else if let title = entry.title {
+                                Text(title).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                            }
+                            Spacer(minLength: 4)
+                            Text(entry.date.formatted(Calendar.current.isDateInToday(entry.date)
+                                                      ? .dateTime.hour().minute()
+                                                      : .dateTime.day().month(.abbreviated).hour().minute()))
+                                .font(.system(size: 11).monospacedDigit()).foregroundStyle(.white.opacity(0.4))
+                        }
+                        Text(entry.text).font(.system(size: 12))
+                            .foregroundStyle(.white.opacity(entry.heard ? 0.5 : 0.75)).lineLimit(2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .background(playing ? Color.project(entry.root).opacity(0.14) : hovering ? Color.surface : .clear,
+                            in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(entry.heard ? "Nochmals anhören" : "Anhören")
+            .contextMenu {
+                Button("Anhören") { reader.hear(entry: entry) }
+                Button("Text kopieren") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(entry.text, forType: .string)
+                }
+                if !entry.heard { Button("Als angehört markieren") { History.shared.markHeard(entry.id) } }
+            }
+        }
     }
 }
