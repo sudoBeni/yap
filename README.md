@@ -93,6 +93,10 @@ Developer checks:
 | `Selection.swift` | marked text and its on-screen highlight |
 | `Setup.swift`, `Settings.swift`, `SettingsWindow.swift` | hooks in Claude's settings, preferences |
 
+## License
+
+Yap is released under the [MIT License](LICENSE).
+
 ## Third-party software
 
 Yap builds on FluidAudio (Apache 2.0) and downloads the Kokoro-82M voice model (Apache 2.0) on first use. See
