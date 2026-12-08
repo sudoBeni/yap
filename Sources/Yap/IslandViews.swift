@@ -446,7 +446,7 @@ struct MenuView: View {
     private var briefings: some View {
         VStack(alignment: .leading, spacing: 4) {
             SectionLabel(text: "Briefings").padding(.bottom, 2)
-            ForEach(briefing.recent.prefix(4)) { item in
+            ForEach(briefing.recent.prefix(5)) { item in
                 Hover { hovering in
                     Button { Briefing.shared.open(URL(fileURLWithPath: item.path)) } label: {
                         HStack(spacing: 10) {
@@ -462,7 +462,11 @@ struct MenuView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help("Öffnen, um es abzuspielen")
+                    .help("Öffnen, um es abzuspielen · Rechtsklick für die Datei")
+                    .contextMenu {
+                        Button("Im Finder zeigen") { Briefing.shared.reveal(item.path) }
+                        Button("Im Browser öffnen") { Briefing.shared.openInBrowser(item.path) }
+                    }
                 }
             }
         }

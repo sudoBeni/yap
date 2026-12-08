@@ -53,9 +53,23 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
         let title = session.title ?? session.project
         recent.removeAll { $0.path == url.path }
         recent.insert(Recent(path: url.path, title: title, date: Date()), at: 0)
-        recent = Array(recent.prefix(8))
-        if let data = try? JSONEncoder().encode(recent) { UserDefaults.standard.set(data, forKey: "recentBriefings") }
+        recent = Array(recent.prefix(30))
+        saveRecent()
         open(url)
+    }
+
+    private func saveRecent() {
+        if let data = try? JSONEncoder().encode(recent) { UserDefaults.standard.set(data, forKey: "recentBriefings") }
+    }
+
+    /// Shows the page's file in the Finder.
+    func reveal(_ path: String) {
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+    }
+
+    /// Opens the page in the default browser (without Yap's voice).
+    func openInBrowser(_ path: String) {
+        NSWorkspace.shared.open(URL(fileURLWithPath: path))
     }
 
     /// Opens a briefing page (again).
@@ -113,6 +127,15 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        // The page's own title names the window and the entry in the menu.
+        if let title = webView.title, !title.isEmpty, let path = url?.path {
+            window?.title = title
+            window?.representedURL = url
+            if let index = recent.firstIndex(where: { $0.path == path }), recent[index].title != title {
+                recent[index].title = title
+                saveRecent()
+            }
+        }
         webView.evaluateJavaScript("document.body.classList.add('window', 'yap'); JSON.stringify(window.yapSteps ? window.yapSteps() : [])") { [weak self] result, _ in
             MainActor.assumeIsolated {
                 self?.steps = (result as? String)
@@ -144,11 +167,11 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
         let size = CGSize(width: min(1040, screen.width - 80), height: min(780, screen.height - 80))
         let window = NSWindow(contentRect: CGRect(x: screen.midX - size.width / 2, y: screen.midY - size.height / 2,
                                                   width: size.width, height: size.height),
-                              styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
+                              styleMask: [.titled, .closable, .resizable, .miniaturizable],
                               backing: .buffered, defer: false)
+        // A real title bar: a web view under a transparent one takes the clicks, so the window can't be dragged.
         window.title = "Briefing"
-        window.titlebarAppearsTransparent = true
-        window.titleVisibility = .hidden
+        window.minSize = CGSize(width: 560, height: 420)
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .darkAqua)
         window.backgroundColor = NSColor(white: 0.05, alpha: 1)
