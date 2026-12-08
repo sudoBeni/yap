@@ -31,7 +31,7 @@ final class Reader: ObservableObject {
 
         /// The project it comes from (a bot counts as its own): readings are kept apart by it.
         var project: String? { session.map { $0.bot?.folder ?? $0.root } }
-        var projectName: String? { session.map { $0.bot?.name ?? $0.project } }
+        var projectName: String? { session.map { $0.bot?.name ?? Projects.shared.look($0.root, fallbackName: $0.project).name } }
     }
 
     /// Readings waiting in the inbox, by project, oldest project first.
@@ -185,8 +185,10 @@ final class Reader: ObservableObject {
         var reading = reading
         // Coming from another project than the last one heard: say where from, first.
         if reading.kind == .summary || reading.kind == .along(thinking: false), let project = reading.project {
-            if project != lastProject, !reading.introduced, let name = reading.projectName {
-                reading.text = (reading.session?.bot != nil ? "\(name)." : "Aus \(name).") + " " + reading.text
+            if project != lastProject, !reading.introduced, let session = reading.session {
+                let intro = session.bot.map { "\($0.name)." }
+                    ?? "Aus \(Projects.shared.spokenName(session.root, fallbackName: session.project))."
+                reading.text = intro + " " + reading.text
                 reading.introduced = true
             }
             lastProject = project

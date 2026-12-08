@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         installEditMenu()
         _ = Briefing.shared  // keeps earlier briefings in ~/Documents/Yap Briefings
+        Projects.shared.refresh()  // Orca's project names, colors and icons
         let mods = optionKey | shiftKey
         HotKeys.shared.register(kVK_ANSI_R, mods) { Self.readSelection() }
         HotKeys.shared.register(kVK_Space, optionKey) { Island.shared.toggleMenuFromKeyboard() }

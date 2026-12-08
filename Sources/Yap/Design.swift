@@ -10,13 +10,8 @@ extension NSColor {
 extension Color {
     static let accent = Color(nsColor: .yapAccent)
 
-    /// A project's own color, the same every time, so projects are told apart at a glance.
-    static func project(_ key: String) -> Color {
-        var hash: UInt64 = 5381
-        for byte in key.utf8 { hash = (hash &* 33) &+ UInt64(byte) }
-        let hues: [Double] = [0.58, 0.08, 0.83, 0.13, 0.95, 0.48, 0.70, 0.33]
-        return Color(hue: hues[Int(hash % UInt64(hues.count))], saturation: 0.55, brightness: 0.95)
-    }
+    /// A project's own color: Orca's badge color, else one of its own, the same every time.
+    static func project(_ key: String) -> Color { Projects.shared.look(key).color }
     static let waiting = Color(red: 1.0, green: 0.62, blue: 0.25)
     static let surface = Color.white.opacity(0.07)
     static let surfaceHover = Color.white.opacity(0.12)

@@ -130,6 +130,17 @@ if CommandLine.arguments.dropFirst().first == "share-brief", CommandLine.argumen
     exit(0)
 }
 
+// Developer aid: `Yap projects <folder>…` prints how Yap shows these projects (Orca's name, color, icon).
+if CommandLine.arguments.dropFirst().first == "projects" {
+    Projects.shared.refresh()
+    RunLoop.main.run(until: Date().addingTimeInterval(3))
+    for root in CommandLine.arguments.dropFirst(2) {
+        let look = Projects.shared.look(root)
+        print("\(root) → \(look.name) · emoji \(look.emoji ?? "-") · symbol \(look.symbol ?? "-") · spoken: \(Projects.shared.spokenName(root, fallbackName: look.name))")
+    }
+    exit(0)
+}
+
 if CommandLine.arguments.dropFirst().first == "brief-shot", CommandLine.arguments.count > 3 {
     let args = CommandLine.arguments
     MainActor.assumeIsolated {

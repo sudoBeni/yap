@@ -195,6 +195,7 @@ final class Agents: ObservableObject {
         default:
             break
         }
+        if sessions[id] == nil { Projects.shared.refresh() }
         sessions[id] = session
 
         if name == "UserPromptSubmit", let path = session.transcript { follow(id, transcript: path) }

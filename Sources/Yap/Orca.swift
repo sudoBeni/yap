@@ -25,7 +25,7 @@ enum Orca {
         return (place["title"] as? String, place["lastAssistantMessage"] as? String)
     }
 
-    private static func run(_ arguments: [String]) async -> [String: Any]? {
+    static func run(_ arguments: [String]) async -> [String: Any]? {
         guard isInstalled else { return nil }
         return await withCheckedContinuation { continuation in
             DispatchQueue.global().async {

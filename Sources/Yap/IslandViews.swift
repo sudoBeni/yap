@@ -17,7 +17,8 @@ struct InboxStrip: View {
                         ProjectChip(group: group) { reader.hear(group.id) }
                     }
                 }
-                .padding(1)
+                .padding(.horizontal, 2)
+                .padding(.vertical, 1)
             }
             .scrollIndicators(.never)
         }
@@ -32,11 +33,7 @@ struct ProjectChip: View {
         Hover { hovering in
             Button(action: action) {
                 HStack(spacing: 6) {
-                    if let bot = group.session?.bot {
-                        BotAvatar(bot: bot, size: 14)
-                    } else {
-                        Circle().fill(Color.project(group.id)).frame(width: 7, height: 7)
-                    }
+                    ProjectIcon(root: group.session?.root ?? group.id, bot: group.session?.bot, size: 15)
                     Text(group.name).font(.system(size: 12, weight: .medium)).lineLimit(1)
                     if group.readings.count > 1 {
                         Text("\(group.readings.count)").font(.system(size: 11, weight: .semibold).monospacedDigit())
@@ -89,8 +86,8 @@ struct ReadingView: View {
         HStack(spacing: 8) {
             if let bot = reader.current?.session?.bot {
                 BotAvatar(bot: bot, size: 28)
-            } else if let project = reader.current?.project {
-                Circle().fill(Color.project(project)).frame(width: 8, height: 8)
+            } else if let session = reader.current?.session {
+                ProjectIcon(root: session.root, size: 22)
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(titleColor)
@@ -138,7 +135,8 @@ struct ReadingView: View {
         guard let session = reader.current?.session else { return nil }
         // The project first and plain, so you know at once whose turn it is.
         if session.bot != nil { return session.title.map { "Bot · \($0)" } ?? "Bot" }
-        return session.title.map { "\(session.project) · \($0)" } ?? session.project
+        let name = Projects.shared.look(session.root, fallbackName: session.project).name
+        return session.title.map { "\(name) · \($0)" } ?? name
     }
 }
 
@@ -478,8 +476,9 @@ struct MenuView: View {
                     Button { Orca.reveal(session) } label: {
                         HStack(spacing: 10) {
                             dot(session.state)
-                            if let bot = session.bot { BotAvatar(bot: bot, size: 18) }
-                            Text(session.bot?.name ?? session.project).font(.system(size: 13, weight: .medium))
+                            ProjectIcon(root: session.root, bot: session.bot, size: 18)
+                            Text(session.bot?.name ?? Projects.shared.look(session.root, fallbackName: session.project).name)
+                                .font(.system(size: 13, weight: .medium))
                                 .foregroundStyle(session.bot == nil ? Color.project(session.root) : .white)
                                 .lineLimit(1).layoutPriority(1)
                             if let title = session.title {
@@ -510,11 +509,7 @@ struct MenuView: View {
                 Hover { hovering in
                     Button { reader.hear(group.id) } label: {
                         HStack(spacing: 10) {
-                            if let bot = group.session?.bot {
-                                BotAvatar(bot: bot, size: 18)
-                            } else {
-                                Circle().fill(Color.project(group.id)).frame(width: 8, height: 8)
-                            }
+                            ProjectIcon(root: group.session?.root ?? group.id, bot: group.session?.bot, size: 20)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(group.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
                                 Text(group.readings.last?.text ?? "").font(.system(size: 12))
@@ -580,8 +575,11 @@ struct MenuView: View {
         VStack(alignment: .leading, spacing: 14) {
             ForEach(items.byProject, id: \.root) { group in
                 VStack(alignment: .leading, spacing: 8) {
-                    SectionLabel(text: (group.root as NSString).lastPathComponent,
-                                 trailing: group.items.count == 1 ? "1 offen" : "\(group.items.count) offen")
+                    HStack(spacing: 6) {
+                        ProjectIcon(root: group.root, size: 14)
+                        SectionLabel(text: Projects.shared.look(group.root).name,
+                                     trailing: group.items.count == 1 ? "1 offen" : "\(group.items.count) offen")
+                    }
                     // One panel per session that raised them, so answers go to the right one.
                     ForEach(Self.bySession(group.items), id: \.key) { part in
                         ItemsPanel(ids: part.items.map(\.id), session: part.session, root: group.root)
