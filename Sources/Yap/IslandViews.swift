@@ -432,6 +432,9 @@ struct MenuView: View {
     @ObservedObject private var setup = Setup.shared
     @ObservedObject private var briefing = Briefing.shared
     @ObservedObject private var reader = Reader.shared
+    @ObservedObject private var projects = Projects.shared
+    /// The project opened from the list; nil shows the list.
+    @State private var selected: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -439,11 +442,13 @@ struct MenuView: View {
             if setup.yappyInstructions { yappyBanner }
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    if !reader.waiting.isEmpty { inbox }
-                    if !agents.sessions.isEmpty { sessions }
-                    if !items.byProject.isEmpty { openItems }
-                    if !briefing.recent.isEmpty { briefings }
-                    if agents.sessions.isEmpty && items.byProject.isEmpty && briefing.recent.isEmpty && reader.waiting.isEmpty && setup.connected {
+                    if let root = selected, let group = groups.first(where: { $0.root == root }) {
+                        projectDetail(group)
+                    } else {
+                        if !groups.isEmpty { projectList }
+                        if !briefing.recent.isEmpty { briefings }
+                    }
+                    if selected == nil && groups.isEmpty && briefing.recent.isEmpty && setup.connected {
                         Text("Gerade ist nichts offen.")
                             .font(.system(size: 12)).foregroundStyle(.white.opacity(0.45))
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -463,72 +468,174 @@ struct MenuView: View {
             items.reload()
             setup.refresh()
         }
+        .onDisappear { selected = nil }
     }
 
-    private var sessions: some View {
+    // MARK: Projects
+
+    /// Everything the menu knows about one project: its sessions, open items and waiting readings.
+    struct ProjectGroup: Identifiable {
+        let root: String
+        var sessions: [Session] = []
+        var items: [OpenItem] = []
+        var waiting: Reader.Waiting?
+        var id: String { root }
+        var bot: Bot? { sessions.first?.bot }
+        var name: String { bot?.name ?? Projects.shared.look(root).name }
+        var isWaiting: Bool { sessions.contains { $0.state == .waiting } }
+        var isWorking: Bool { sessions.contains { $0.state == .working } }
+        var decisions: Int { items.filter { $0.kind == .decision }.count }
+    }
+
+    /// Projects with something going on, the ones that want you first.
+    private var groups: [ProjectGroup] {
+        var byRoot: [String: ProjectGroup] = [:]
+        for session in agents.sorted { byRoot[session.root, default: ProjectGroup(root: session.root)].sessions.append(session) }
+        for group in items.byProject { byRoot[group.root, default: ProjectGroup(root: group.root)].items = group.items }
+        for waiting in reader.waiting {
+            let root = waiting.session?.root ?? waiting.id
+            byRoot[root, default: ProjectGroup(root: root)].waiting = waiting
+        }
+        func rank(_ g: ProjectGroup) -> Int {
+            if g.waiting != nil { return 0 }
+            if g.isWaiting { return 1 }
+            if g.isWorking { return 2 }
+            return g.items.isEmpty ? 4 : 3
+        }
+        return byRoot.values.sorted {
+            rank($0) != rank($1) ? rank($0) < rank($1)
+                : ($0.items.last?.created ?? .distantPast) > ($1.items.last?.created ?? .distantPast)
+        }
+    }
+
+    private var projectList: some View {
         VStack(alignment: .leading, spacing: 4) {
-            SectionLabel(text: "Sessions", trailing: agents.lastHeard.map {
+            SectionLabel(text: "Projekte", trailing: agents.lastHeard.map {
                 "zuletzt gehört " + RelativeDateTimeFormatter().localizedString(for: $0, relativeTo: Date())
             })
             .padding(.bottom, 2)
-            ForEach(agents.sorted.prefix(6)) { session in
+            ForEach(groups) { group in
                 Hover { hovering in
-                    Button { Orca.reveal(session) } label: {
+                    Button { selected = group.root } label: {
                         HStack(spacing: 10) {
-                            dot(session.state)
-                            ProjectIcon(root: session.root, bot: session.bot, size: 18)
-                            Text(session.bot?.name ?? Projects.shared.look(session.root, fallbackName: session.project).name)
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(session.bot == nil ? Color.project(session.root) : .white)
-                                .lineLimit(1).layoutPriority(1)
-                            if let title = session.title {
-                                Text(title).font(.system(size: 12)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
+                            ProjectIcon(root: group.root, bot: group.bot, size: 22)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(group.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                                Text(status(group)).font(.system(size: 11))
+                                    .foregroundStyle(group.isWaiting ? Color.waiting : .white.opacity(0.45)).lineLimit(1)
                             }
-                            Spacer(minLength: 4)
-                            if session.state == .waiting {
-                                Text("wartet").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.waiting)
+                            Spacer(minLength: 6)
+                            if let waiting = group.waiting {
+                                badge("\(waiting.readings.count)", symbol: "speaker.wave.2.fill", color: Color.project(group.root))
+                                    .help("Neue Meldungen")
                             }
+                            if group.decisions > 0 {
+                                badge("\(group.decisions)", symbol: "questionmark", color: .waiting).help("Offene Entscheidungen")
+                            }
+                            if group.items.count > group.decisions {
+                                badge("\(group.items.count - group.decisions)", symbol: "checklist", color: .white.opacity(0.6))
+                                    .help("Offene Todos")
+                            }
+                            Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.3))
                         }
                         .padding(.horizontal, 8)
-                        .padding(.vertical, 6)
-                        .background(hovering ? Color.surface : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .padding(.vertical, 7)
+                        .background(hovering ? Color.surface : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help("Zur Session")
                 }
             }
         }
     }
 
-    /// Projects with something to say, one row each with the start of what it says; a click hears it.
-    private var inbox: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            SectionLabel(text: "Wartet auf dich").padding(.bottom, 2)
-            ForEach(reader.waiting) { group in
+    private func status(_ group: ProjectGroup) -> String {
+        if group.isWaiting { return "wartet auf dich" }
+        if group.waiting != nil { return "hat dir etwas zu sagen" }
+        if let working = group.sessions.first(where: { $0.state == .working }) { return "arbeitet" + (working.title.map { " · " + $0 } ?? "") }
+        if let title = group.sessions.first?.title { return title }
+        return group.items.isEmpty ? "ruhig" : "offene Punkte"
+    }
+
+    private func badge(_ text: String, symbol: String, color: Color) -> some View {
+        HStack(spacing: 3) {
+            Image(systemName: symbol).font(.system(size: 8, weight: .bold))
+            Text(text).font(.system(size: 11, weight: .semibold).monospacedDigit())
+        }
+        .foregroundStyle(color)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .background(color.opacity(0.14), in: Capsule())
+    }
+
+    /// One project: what it wants to say, its sessions, its open items.
+    private func projectDetail(_ group: ProjectGroup) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                Button { selected = nil } label: {
+                    Image(systemName: "chevron.left").font(.system(size: 12, weight: .semibold))
+                }
+                .buttonStyle(QuietButtonStyle())
+                .help("Alle Projekte")
+                ProjectIcon(root: group.root, bot: group.bot, size: 22)
+                Text(group.name).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                Spacer()
+            }
+            if let waiting = group.waiting {
                 Hover { hovering in
-                    Button { reader.hear(group.id) } label: {
+                    Button { reader.hear(waiting.id) } label: {
                         HStack(spacing: 10) {
-                            ProjectIcon(root: group.session?.root ?? group.id, bot: group.session?.bot, size: 20)
+                            Image(systemName: "play.fill").font(.system(size: 11)).foregroundStyle(Color.project(group.root))
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(group.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                                Text(group.readings.last?.text ?? "").font(.system(size: 12))
-                                    .foregroundStyle(.white.opacity(0.45)).lineLimit(1)
+                                Text(waiting.readings.count == 1 ? "Neue Meldung" : "\(waiting.readings.count) neue Meldungen")
+                                    .font(.system(size: 13, weight: .medium))
+                                Text(waiting.readings.last?.text ?? "").font(.system(size: 12))
+                                    .foregroundStyle(.white.opacity(0.45)).lineLimit(2)
                             }
                             Spacer(minLength: 4)
-                            if group.readings.count > 1 {
-                                Text("\(group.readings.count)").font(.system(size: 11, weight: .semibold).monospacedDigit())
-                                    .foregroundStyle(.white.opacity(0.55))
-                            }
-                            Image(systemName: "play.fill").font(.system(size: 10)).foregroundStyle(Color.project(group.id))
                         }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 6)
-                        .background(hovering ? Color.surface : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .padding(10)
+                        .background(Color.project(group.root).opacity(hovering ? 0.2 : 0.12),
+                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .help("Jetzt vorlesen")
+                }
+            }
+            if !group.sessions.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    SectionLabel(text: "Sessions").padding(.bottom, 2)
+                    ForEach(group.sessions) { session in
+                        Hover { hovering in
+                            Button { Orca.reveal(session) } label: {
+                                HStack(spacing: 10) {
+                                    dot(session.state)
+                                    Text(session.title ?? session.project).font(.system(size: 13)).lineLimit(1)
+                                    Spacer(minLength: 4)
+                                    if session.state == .waiting {
+                                        Text("wartet").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.waiting)
+                                    }
+                                    Image(systemName: "arrow.up.forward").font(.system(size: 10)).foregroundStyle(.white.opacity(0.3))
+                                }
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 6)
+                                .background(hovering ? Color.surface : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .help("Zur Session")
+                        }
+                    }
+                }
+            }
+            if !group.items.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    SectionLabel(text: "Offen", trailing: group.items.count == 1 ? "1" : "\(group.items.count)")
+                    ForEach(Self.bySession(group.items), id: \.key) { part in
+                        ItemsPanel(ids: part.items.map(\.id), session: part.session, root: group.root)
+                    }
                 }
             }
         }
@@ -569,24 +676,6 @@ struct MenuView: View {
         Circle()
             .fill(state == .waiting ? Color.waiting : state == .working ? Color.accent : Color.white.opacity(0.25))
             .frame(width: 7, height: 7)
-    }
-
-    private var openItems: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            ForEach(items.byProject, id: \.root) { group in
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 6) {
-                        ProjectIcon(root: group.root, size: 14)
-                        SectionLabel(text: Projects.shared.look(group.root).name,
-                                     trailing: group.items.count == 1 ? "1 offen" : "\(group.items.count) offen")
-                    }
-                    // One panel per session that raised them, so answers go to the right one.
-                    ForEach(Self.bySession(group.items), id: \.key) { part in
-                        ItemsPanel(ids: part.items.map(\.id), session: part.session, root: group.root)
-                    }
-                }
-            }
-        }
     }
 
     private static func bySession(_ items: [OpenItem]) -> [(key: String, session: Session?, items: [OpenItem])] {
