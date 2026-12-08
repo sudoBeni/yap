@@ -26,6 +26,20 @@ final class Reader: ObservableObject {
         var locator: TextLocator?
         /// For a briefing: where each step's text starts in `text`; the page follows the voice.
         var stepStarts: [Int]?
+        /// "Aus <project>." is already in front of the text.
+        var introduced = false
+
+        /// The project it comes from (a bot counts as its own): readings are kept apart by it.
+        var project: String? { session.map { $0.bot?.folder ?? $0.root } }
+        var projectName: String? { session.map { $0.bot?.name ?? $0.project } }
+    }
+
+    /// Readings waiting in the inbox, by project, oldest project first.
+    struct Waiting: Identifiable {
+        let id: String
+        let name: String
+        let session: Session?
+        let readings: [Reading]
     }
 
     @Published private(set) var current: Reading?
@@ -42,6 +56,25 @@ final class Reader: ObservableObject {
     @Published private(set) var speed = Settings.shared.speed
     /// Readings waiting their turn: summaries in order, at most a few step messages.
     @Published private(set) var queue: [Reading] = []
+    /// Summaries from other projects that came in while one was being read. They wait here, by project,
+    /// until you click them (or, with the setting, until the reading ends): one project at a time.
+    @Published private(set) var inbox: [Reading] = []
+    /// The project heard last; a reading from another one starts with its name.
+    private var lastProject: String?
+
+    var waiting: [Waiting] {
+        var order: [String] = []
+        var groups: [String: [Reading]] = [:]
+        for reading in inbox {
+            let key = reading.project ?? ""
+            if groups[key] == nil { order.append(key) }
+            groups[key, default: []].append(reading)
+        }
+        return order.map { key in
+            let readings = groups[key]!
+            return Waiting(id: key, name: readings[0].projectName ?? "Yap", session: readings.last?.session, readings: readings)
+        }
+    }
 
     private var chunks: [Chunk] = []
     private var index = 0
@@ -60,7 +93,7 @@ final class Reader: ObservableObject {
     /// An agent's summary at the end of a reply. Step messages still waiting
     /// are dropped: the summary covers them.
     func announce(_ text: String, session: Session, items: [UUID], closed: [UUID]) {
-        queue.removeAll { if case .along = $0.kind { true } else { false } }
+        queue.removeAll { if case .along = $0.kind, $0.session?.id == session.id { true } else { false } }
         let reading = Reading(kind: .summary, text: text, session: session, items: items, closed: closed)
         // The summary takes over from a step of the same session; another session's waits its turn.
         if case .along = current?.kind, isActive, current?.session?.id == session.id {
@@ -89,6 +122,8 @@ final class Reader: ObservableObject {
     /// What the agent writes between its steps; only the newest few wait, so you stay with it.
     func readAlong(_ text: String, session: Session, thinking: Bool = false) {
         let reading = Reading(kind: .along(thinking: thinking), text: text, session: session)
+        // Another project is being read: its steps would only interrupt; its summary will come to the inbox.
+        if isActive, let other = current?.project, reading.project != other { return }
         let waiting = queue.filter { if case .along = $0.kind { true } else { false } }
         if waiting.count >= 2, let oldest = queue.firstIndex(where: { if case .along = $0.kind { true } else { false } }) {
             queue.remove(at: oldest)
@@ -113,11 +148,28 @@ final class Reader: ObservableObject {
     }
 
     private func enqueue(_ reading: Reading) {
-        if isActive {
-            queue.append(reading)
-        } else {
-            start(reading)
+        guard isActive else { return start(reading) }
+        // From another project: to the inbox, with a soft sound, instead of talking over this one.
+        if reading.kind == .summary, let project = reading.project, let other = current?.project, project != other {
+            inbox.append(reading)
+            NSSound(named: "Pop")?.play()
+            return
         }
+        queue.append(reading)
+    }
+
+    /// A click on a project in the inbox: its readings now, one after the other. What was being read
+    /// goes back to the inbox (from the start), so projects never mix.
+    func hear(_ project: String) {
+        let picked = inbox.filter { ($0.project ?? "") == project }
+        guard let first = picked.first else { return }
+        inbox.removeAll { ($0.project ?? "") == project }
+        if let current, isActive, !isFinished, current.kind == .summary {
+            inbox.insert(current, at: 0)
+        }
+        queue.removeAll { if case .along = $0.kind { true } else { false } }
+        queue.insert(contentsOf: picked.dropFirst(), at: 0)
+        start(first)
     }
 
     private func next() {
@@ -130,6 +182,15 @@ final class Reader: ObservableObject {
     /// - Parameter offset: where in the text to begin (a briefing's step).
     private func start(_ reading: Reading, from offset: Int = 0) {
         halt()
+        var reading = reading
+        // Coming from another project than the last one heard: say where from, first.
+        if reading.kind == .summary || reading.kind == .along(thinking: false), let project = reading.project {
+            if project != lastProject, !reading.introduced, let name = reading.projectName {
+                reading.text = (reading.session?.bot != nil ? "\(name)." : "Aus \(name).") + " " + reading.text
+                reading.introduced = true
+            }
+            lastProject = project
+        }
         current = reading
         let isSummary = reading.kind == .summary
         let engine = Settings.shared.makeEngine(rewrite: reading.kind == .selection, bot: reading.session?.bot?.name)
@@ -183,6 +244,7 @@ final class Reader: ObservableObject {
     func stop() {
         halt()
         queue.removeAll()
+        inbox.removeAll()
         current = nil
         Items.shared.saveDrafts()
         Island.shared.hideReading()
@@ -215,6 +277,7 @@ final class Reader: ObservableObject {
         isActive = false
         if reading?.kind == .briefing { Briefing.shared.finished() }
         if !queue.isEmpty { return next() }
+        if Settings.shared.continueProjects, let project = inbox.first?.project { return hear(project) }
         guard reading?.kind == .summary else {
             current = nil
             return Island.shared.hideReading()
@@ -251,6 +314,9 @@ final class Reader: ObservableObject {
             if !self.isActive && !self.isFinished && self.current == nil { Island.shared.hideReading() }
         }
     }
+
+    /// Developer aid: readings waiting in the inbox (see `Yap snapshot`).
+    func previewInbox(_ readings: [Reading]) { inbox = readings }
 
     /// Developer aid: shows a reading mid-sentence without playing it (see `Yap snapshot`).
     func preview(_ reading: Reading, sentence: NSRange, word: NSRange, progress: Double) {

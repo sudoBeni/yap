@@ -52,6 +52,11 @@ private struct SettingsView: View {
                 }
                 Text(settings.live.detail).font(.caption).foregroundStyle(.secondary)
                 Toggle("Ton, wenn eine Session auf dich wartet", isOn: $settings.waitSound)
+                Toggle("Andere Projekte danach von selbst vorlesen", isOn: $settings.continueProjects)
+                Text(settings.continueProjects
+                     ? "Meldet sich ein Projekt, während Yap ein anderes vorliest, wartet es oben in der Notch und kommt danach dran, ein Projekt nach dem anderen."
+                     : "Meldet sich ein Projekt, während Yap ein anderes vorliest, wartet es oben in der Notch, bis du es anklickst. So redet nie ein Projekt ins andere.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
 
             Section("Stimme") {

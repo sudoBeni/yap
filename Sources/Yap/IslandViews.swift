@@ -3,6 +3,58 @@ import SwiftUI
 
 // MARK: - Reading
 
+/// Projects that have something to say while another one is being read: one chip each,
+/// in its color, with how many; a click hears that project now.
+struct InboxStrip: View {
+    @ObservedObject private var reader = Reader.shared
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text("Wartet").font(.system(size: 11)).foregroundStyle(.white.opacity(0.4))
+            ScrollView(.horizontal) {
+                HStack(spacing: 6) {
+                    ForEach(reader.waiting) { group in
+                        ProjectChip(group: group) { reader.hear(group.id) }
+                    }
+                }
+                .padding(1)
+            }
+            .scrollIndicators(.never)
+        }
+    }
+}
+
+struct ProjectChip: View {
+    let group: Reader.Waiting
+    let action: () -> Void
+
+    var body: some View {
+        Hover { hovering in
+            Button(action: action) {
+                HStack(spacing: 6) {
+                    if let bot = group.session?.bot {
+                        BotAvatar(bot: bot, size: 14)
+                    } else {
+                        Circle().fill(Color.project(group.id)).frame(width: 7, height: 7)
+                    }
+                    Text(group.name).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                    if group.readings.count > 1 {
+                        Text("\(group.readings.count)").font(.system(size: 11, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(.white.opacity(0.55))
+                    }
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(Color.project(group.id).opacity(hovering ? 0.28 : 0.16), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.project(group.id).opacity(0.35), lineWidth: 1))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .help("Jetzt vorlesen")
+        }
+    }
+}
+
 /// The island while reading: where it comes from, the text with the spoken
 /// sentence and word, the controls, and for a summary its open items.
 struct ReadingView: View {
@@ -11,6 +63,7 @@ struct ReadingView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
+            if !reader.waiting.isEmpty { InboxStrip() }
             if let message = reader.message { Notice(text: message) }
             if reader.current != nil && !reader.chunkText.isEmpty && (reader.isActive || reader.isFinished) {
                 Paragraph()
@@ -36,11 +89,13 @@ struct ReadingView: View {
         HStack(spacing: 8) {
             if let bot = reader.current?.session?.bot {
                 BotAvatar(bot: bot, size: 28)
+            } else if let project = reader.current?.project {
+                Circle().fill(Color.project(project)).frame(width: 8, height: 8)
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(titleColor)
                 if let subtitle {
-                    Text(subtitle).font(.system(size: 11)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
+                    Text(subtitle).font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
                 }
             }
             Spacer()
@@ -81,6 +136,7 @@ struct ReadingView: View {
 
     private var subtitle: String? {
         guard let session = reader.current?.session else { return nil }
+        // The project first and plain, so you know at once whose turn it is.
         if session.bot != nil { return session.title.map { "Bot · \($0)" } ?? "Bot" }
         return session.title.map { "\(session.project) · \($0)" } ?? session.project
     }
@@ -377,6 +433,7 @@ struct MenuView: View {
     @ObservedObject private var settings = Settings.shared
     @ObservedObject private var setup = Setup.shared
     @ObservedObject private var briefing = Briefing.shared
+    @ObservedObject private var reader = Reader.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -384,10 +441,11 @@ struct MenuView: View {
             if setup.yappyInstructions { yappyBanner }
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    if !reader.waiting.isEmpty { inbox }
                     if !agents.sessions.isEmpty { sessions }
                     if !items.byProject.isEmpty { openItems }
                     if !briefing.recent.isEmpty { briefings }
-                    if agents.sessions.isEmpty && items.byProject.isEmpty && briefing.recent.isEmpty && setup.connected {
+                    if agents.sessions.isEmpty && items.byProject.isEmpty && briefing.recent.isEmpty && reader.waiting.isEmpty && setup.connected {
                         Text("Gerade ist nichts offen.")
                             .font(.system(size: 12)).foregroundStyle(.white.opacity(0.45))
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -421,7 +479,9 @@ struct MenuView: View {
                         HStack(spacing: 10) {
                             dot(session.state)
                             if let bot = session.bot { BotAvatar(bot: bot, size: 18) }
-                            Text(session.bot?.name ?? session.project).font(.system(size: 13, weight: .medium)).lineLimit(1).layoutPriority(1)
+                            Text(session.bot?.name ?? session.project).font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(session.bot == nil ? Color.project(session.root) : .white)
+                                .lineLimit(1).layoutPriority(1)
                             if let title = session.title {
                                 Text(title).font(.system(size: 12)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
                             }
@@ -437,6 +497,43 @@ struct MenuView: View {
                     }
                     .buttonStyle(.plain)
                     .help("Zur Session")
+                }
+            }
+        }
+    }
+
+    /// Projects with something to say, one row each with the start of what it says; a click hears it.
+    private var inbox: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            SectionLabel(text: "Wartet auf dich").padding(.bottom, 2)
+            ForEach(reader.waiting) { group in
+                Hover { hovering in
+                    Button { reader.hear(group.id) } label: {
+                        HStack(spacing: 10) {
+                            if let bot = group.session?.bot {
+                                BotAvatar(bot: bot, size: 18)
+                            } else {
+                                Circle().fill(Color.project(group.id)).frame(width: 8, height: 8)
+                            }
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(group.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                                Text(group.readings.last?.text ?? "").font(.system(size: 12))
+                                    .foregroundStyle(.white.opacity(0.45)).lineLimit(1)
+                            }
+                            Spacer(minLength: 4)
+                            if group.readings.count > 1 {
+                                Text("\(group.readings.count)").font(.system(size: 11, weight: .semibold).monospacedDigit())
+                                    .foregroundStyle(.white.opacity(0.55))
+                            }
+                            Image(systemName: "play.fill").font(.system(size: 10)).foregroundStyle(Color.project(group.id))
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .background(hovering ? Color.surface : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Jetzt vorlesen")
                 }
             }
         }

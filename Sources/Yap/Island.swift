@@ -306,6 +306,9 @@ private struct IslandView: View {
             ProgressView().controlSize(.mini)
         } else if reader.isPaused {
             Image(systemName: "pause.fill").font(.system(size: 10)).foregroundStyle(Color.accent)
+        } else if !reader.inbox.isEmpty {
+            // Other projects have something to say: how many, in the first one's color.
+            count(reader.inbox.count, color: Color.project(reader.inbox.first?.project ?? ""))
         } else if !agents.waiting.isEmpty {
             count(agents.waiting.count, color: .waiting)
         } else if agents.sessions.values.contains(where: { $0.state == .working }) {

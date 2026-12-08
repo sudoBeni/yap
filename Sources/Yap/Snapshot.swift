@@ -32,6 +32,13 @@ enum Snapshot {
                               sentence: ns.range(of: "Ich habe die Liste nach Datum gruppiert und leere Runden vorerst grau gelassen."),
                               word: ns.range(of: "gruppiert"), progress: 0.36)
 
+        let yap = Session(id: "s2", cwd: "/x/yap", root: "/x/yap", title: "Hook testen", orca: nil, app: nil, state: .done)
+        let web = Session(id: "s3", cwd: "/x/website", root: "/x/website", title: "Neue Startseite", state: .done)
+        Reader.shared.previewInbox([
+            .init(kind: .summary, text: "Der Hook läuft jetzt in zehn Millisekunden durch.", session: yap),
+            .init(kind: .summary, text: "Die Startseite ist fertig, offen ist nur noch das Logo.", session: web),
+            .init(kind: .summary, text: "Die Tests für den Hook sind grün.", session: yap),
+        ])
         render(ReadingView(), width: Island.readingWidth, to: folder + "/reading.png")
         render(MenuView(), width: Island.menuWidth, to: folder + "/menu.png")
         exit(0)
