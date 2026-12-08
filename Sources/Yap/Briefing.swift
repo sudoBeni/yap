@@ -63,7 +63,17 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
         recent.insert(Recent(path: url.path, title: title, date: Date()), at: 0)
         recent = Array(recent.prefix(30))
         saveRecent()
-        open(url)
+        // One briefing at a time: a new one waits until the one playing is done (it's in the menu already).
+        if Reader.shared.isBriefing { waiting = url } else { open(url) }
+    }
+
+    /// A briefing that came in while another one played.
+    private var waiting: URL?
+
+    private func openWaiting() {
+        guard let next = waiting else { return }
+        waiting = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.open(next) }
     }
 
     private func saveRecent() {
@@ -136,7 +146,7 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
 
     /// Opens a briefing page (again).
     func open(_ url: URL) {
-        if Reader.shared.isBriefing { Reader.shared.stop() }
+        if Reader.shared.isBriefing { Reader.shared.dismiss() }
         self.url = url
         steps = []
         step = -1
@@ -160,6 +170,7 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
         step = -1
         sentence = -1
         send(state: "done")
+        openWaiting()
     }
 
     private func send(state: String) {
@@ -225,7 +236,8 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
 
     /// Closing the window ends its reading.
     func windowWillClose(_ notification: Notification) {
-        if Reader.shared.isBriefing { Reader.shared.stop() }
+        if Reader.shared.isBriefing { Reader.shared.dismiss() }
+        if waiting != nil { DispatchQueue.main.async { [weak self] in self?.openWaiting() } }
     }
 
     private func makeWindow() -> WKWebView {

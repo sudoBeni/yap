@@ -62,8 +62,9 @@ final class Reader: ObservableObject {
     func announce(_ text: String, session: Session, items: [UUID], closed: [UUID]) {
         queue.removeAll { if case .along = $0.kind { true } else { false } }
         let reading = Reading(kind: .summary, text: text, session: session, items: items, closed: closed)
-        if case .along = current?.kind, isActive {
-            return start(reading)   // the summary takes over from the step being read
+        // The summary takes over from a step of the same session; another session's waits its turn.
+        if case .along = current?.kind, isActive, current?.session?.id == session.id {
+            return start(reading)
         }
         enqueue(reading)
     }
@@ -80,7 +81,7 @@ final class Reader: ObservableObject {
         }
         queue.removeAll { if case .along = $0.kind { true } else { false } }
         let reading = Reading(kind: .briefing, text: text, session: session, stepStarts: starts)
-        start(reading, from: starts.indices.contains(step) ? starts[step] : 0)
+        interrupt(with: reading, from: starts.indices.contains(step) ? starts[step] : 0)
     }
 
     var isBriefing: Bool { current?.kind == .briefing && (isActive || isPaused) }
@@ -96,9 +97,19 @@ final class Reader: ObservableObject {
     }
 
     /// Marked text: replaces whatever is being read.
+    /// What was waiting (summaries of other sessions) comes after it.
     func read(selection text: String, locator: TextLocator?) {
-        queue.removeAll()
-        start(Reading(kind: .selection, text: text, locator: locator))
+        queue.removeAll { $0.kind == .selection }
+        interrupt(with: Reading(kind: .selection, text: text, locator: locator))
+    }
+
+    /// Something you asked for (marked text, play on a briefing) goes first. A summary it cuts
+    /// short isn't lost: it is read again, from the start, right after.
+    private func interrupt(with reading: Reading, from offset: Int = 0) {
+        if let current, current.kind == .summary, isActive, !isFinished {
+            queue.insert(current, at: 0)
+        }
+        start(reading, from: offset)
     }
 
     private func enqueue(_ reading: Reading) {
@@ -202,8 +213,8 @@ final class Reader: ObservableObject {
         progress = 1
         HighlightOverlay.shared.end()
         isActive = false
-        if !queue.isEmpty { return next() }
         if reading?.kind == .briefing { Briefing.shared.finished() }
+        if !queue.isEmpty { return next() }
         guard reading?.kind == .summary else {
             current = nil
             return Island.shared.hideReading()
