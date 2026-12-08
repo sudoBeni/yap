@@ -86,10 +86,10 @@ enum BriefShot {
     static func run(page: String, out: String, step: Int?, sentence: Int) {
         NSApplication.shared.setActivationPolicy(.prohibited)
         let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 1040, height: 780))
-        // On screen but invisible: off-screen windows don't get their animations composited.
-        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1040, height: 780), styleMask: .borderless,
+        // Far off screen, so nothing flashes while a session checks its page (animations are off below,
+        // so an off-screen window shows the same thing).
+        let window = NSWindow(contentRect: CGRect(x: -30000, y: -30000, width: 1040, height: 780), styleMask: .borderless,
                               backing: .buffered, defer: false)
-        window.alphaValue = 0.01
         window.ignoresMouseEvents = true
         window.contentView = web
         window.orderFrontRegardless()
