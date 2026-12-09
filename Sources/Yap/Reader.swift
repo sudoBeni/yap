@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 
 /// Reads text aloud: splits it into chunks, synthesizes a few ahead while the
 /// current one plays, and keeps the island in sync with the audio, word by word.
@@ -55,6 +56,7 @@ final class Reader: ObservableObject {
     @Published private(set) var sentenceRange: NSRange?
     @Published private(set) var progress = 0.0
     @Published private(set) var message: String?
+    /// The tempo, as the settings have it (the keys, the island and the settings window all change that).
     @Published private(set) var speed = Settings.shared.speed
     /// Readings waiting their turn: summaries in order, at most a few step messages.
     @Published private(set) var queue: [Reading] = []
@@ -87,8 +89,16 @@ final class Reader: ObservableObject {
     private var clip: SpeechClip?
     private var timer: Timer?
     private var generation = 0
+    private var speedSubscription: AnyCancellable?
 
     private var lookahead: Int { engine?.isRemote == true ? 3 : 2 }
+
+    private init() {
+        speedSubscription = Settings.shared.$speed.sink { [weak self] speed in
+            self?.speed = speed
+            self?.player?.rate = Float(speed)
+        }
+    }
 
     // MARK: Entry points
 
@@ -218,7 +228,12 @@ final class Reader: ObservableObject {
            !picked.contains(where: { $0.historyID != nil && $0.historyID == current.historyID }) {
             inbox.insert(current, at: 0)
         }
-        queue.removeAll { if case .along = $0.kind { true } else { false } }
+        // Steps go; so does a picked summary that was already waiting its turn, or it would come twice.
+        let ids = Set(picked.compactMap(\.historyID))
+        queue.removeAll { reading in
+            if case .along = reading.kind { return true }
+            return reading.historyID.map(ids.contains) ?? false
+        }
         queue.insert(contentsOf: picked.dropFirst(), at: 0)
         start(first)
     }
@@ -247,10 +262,9 @@ final class Reader: ObservableObject {
         current = reading
         let isSummary = reading.kind == .summary
         let engine = Settings.shared.makeEngine(rewrite: reading.kind == .selection, bot: reading.session?.bot?.name)
-        let cleanup = true
         let chunks = engine.isRemote
-            ? Chunker.chunks(from: reading.text, cleanup: cleanup, firstLimit: 320, limit: 650)
-            : Chunker.chunks(from: reading.text, cleanup: cleanup)
+            ? Chunker.chunks(from: reading.text, firstLimit: 320, limit: 650)
+            : Chunker.chunks(from: reading.text)
         guard !chunks.isEmpty else {
             // Nothing to say, but items to show.
             if isSummary, !(reading.items.isEmpty && reading.closed.isEmpty) {
@@ -275,14 +289,15 @@ final class Reader: ObservableObject {
     /// Stops the audio and forgets the reading, without touching the queue.
     private func halt() {
         generation += 1
-        clips.values.forEach { $0.cancel() }
-        clips = [:]
         player?.stop()
+        discard(Array(clips.values))
+        clips = [:]
         player = nil
         clip = nil
         timer?.invalidate()
         timer = nil
         chunks = []
+        chunkText = ""
         isActive = false
         isFinished = false
         isPaused = false
@@ -293,6 +308,14 @@ final class Reader: ObservableObject {
         HighlightOverlay.shared.end()
     }
 
+    /// Clips nobody will play anymore: their audio files go, also of ones still being made.
+    private func discard(_ tasks: [Task<SpeechClip, Error>]) {
+        for task in tasks {
+            task.cancel()
+            Task.detached { if let clip = try? await task.value { try? FileManager.default.removeItem(at: clip.url) } }
+        }
+    }
+
     /// Esc or ✕: stops and closes; what was waiting goes too.
     func stop() {
         halt()
@@ -301,7 +324,6 @@ final class Reader: ObservableObject {
         current = nil
         Items.shared.saveDrafts()
         Island.shared.hideReading()
-        ClipFiles.clear()
     }
 
     /// Closes a finished summary and goes on with the next reading.
@@ -395,9 +417,7 @@ final class Reader: ObservableObject {
         let step = (speed > 2 || (speed == 2 && delta > 0)) ? 0.25 : 0.1
         let next = speed + (delta > 0 ? step : -step)
         let value = next > 2 ? (next * 4).rounded() / 4 : (next * 10).rounded() / 10
-        speed = min(max(value, ClipPlayer.speedRange.lowerBound), ClipPlayer.speedRange.upperBound)
-        player?.rate = Float(speed)
-        Settings.shared.speed = speed
+        Settings.shared.speed = min(max(value, ClipPlayer.speedRange.lowerBound), ClipPlayer.speedRange.upperBound)
     }
 
     func nextSentence() {
@@ -452,7 +472,8 @@ final class Reader: ObservableObject {
         isLoading = true
 
         for j in i...min(i + lookahead, chunks.count - 1) { _ = clipTask(j) }
-        for old in clips.keys where old < i - 1 { clips.removeValue(forKey: old) }
+        // Only the chunk before stays (for "previous sentence"); a clip let go is made again when needed.
+        discard(clips.keys.filter { $0 < i - 1 }.compactMap { clips.removeValue(forKey: $0) })
 
         let generation = self.generation
         // AI voices wait for two chunks up front, so the reading doesn't stall after the first.
@@ -487,7 +508,7 @@ final class Reader: ObservableObject {
             return notify("Vorlesen ging nicht: \(error.localizedDescription)")
         }
         message = "KI-Stimme ging nicht (\(SpeechError.short(error))). Weiter mit der Apple-Stimme."
-        clips.values.forEach { $0.cancel() }
+        discard(Array(clips.values))
         clips = [:]
         engine = Settings.shared.makeFallbackEngine(bot: current?.session?.bot?.name)
         play(i, sentence: max(sentenceIndex, 0))

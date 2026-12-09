@@ -100,16 +100,24 @@ final class Settings: ObservableObject {
         }
         botAppleVoices = botApple
         botCloudVoices = defaults.dictionary(forKey: "botCloudVoices") as? [String: String] ?? [:]
-        // First run: take the voice settings over from Yappy, so nothing has to be set up twice.
-        if apiKey.isEmpty, let yappy = UserDefaults(suiteName: "dev.slackers.yappy") {
-            apiKey = Keychain.get("openrouter", service: "Yappy")
-            if yappy.string(forKey: "engine") == "cloud", !apiKey.isEmpty { voice = .cloud }
-            if let model = yappy.string(forKey: "cloudModel") { cloudModel = model }
-            if let voice = yappy.string(forKey: "cloudVoice") { cloudVoice = voice }
-            if let speed = yappy.object(forKey: "speed") as? Double { self.speed = speed }
-            appleVoiceDE = yappy.string(forKey: "appleVoiceDE") ?? appleVoiceDE
-            appleVoiceEN = yappy.string(forKey: "appleVoiceEN") ?? appleVoiceEN
-        }
+        takeOverFromYappy()
+    }
+
+    /// First run: takes the voice settings over from Yappy, so nothing has to be set up twice.
+    /// Once only, and saved (in its own method, so the properties' observers run): without a key,
+    /// it used to come back at every launch and put Yappy's tempo and voices over yours.
+    private func takeOverFromYappy() {
+        guard !defaults.bool(forKey: "yappyTakenOver") else { return }
+        defaults.set(true, forKey: "yappyTakenOver")
+        guard apiKey.isEmpty, let yappy = UserDefaults(suiteName: "dev.slackers.yappy") else { return }
+        let key = Keychain.get("openrouter", service: "Yappy")
+        if !key.isEmpty { apiKey = key }
+        if yappy.string(forKey: "engine") == "cloud", !apiKey.isEmpty { voice = .cloud }
+        if let model = yappy.string(forKey: "cloudModel") { cloudModel = model }
+        if let voice = yappy.string(forKey: "cloudVoice") { cloudVoice = voice }
+        if let speed = yappy.object(forKey: "speed") as? Double { self.speed = speed }
+        if let id = yappy.string(forKey: "appleVoiceDE") { appleVoiceDE = id }
+        if let id = yappy.string(forKey: "appleVoiceEN") { appleVoiceEN = id }
     }
 
     /// - Parameter rewrite: put the text into spoken form first. Off for

@@ -43,6 +43,10 @@ enum Hook {
             let (text, ids) = pendingAnswers(root: root, session: session)
             if let text {
                 context = text
+                // Marked here, so they come once even when the app isn't running; the event lets the app show it.
+                ItemFile.update { items in
+                    for i in items.indices where ids.contains(items[i].id.uuidString) { items[i].delivered = true }
+                }
                 event["delivered"] = ids
             }
             // A bot session started before this rule still has the instructions: take them back.
@@ -107,7 +111,10 @@ enum Hook {
         """
 
     /// Yap's code words, "Yap" together with one of them, in any order. "Yap, zeig mir …" / "show me … yap" /
-    /// "führ mich durch …" / "walk me through" / "tour": always a page (a tour for a repo or feature). "Yap, erklär mir …" / "explain … yap": a page only if a picture clearly helps.
+    /// "führ mich durch …" / "walk me through" / "tour": always a page (a tour for a repo or feature).
+    /// "Yap, erklär mir …" / "explain … yap": a page only if a picture clearly helps.
+    /// "zeig" and "show" count only with "mir" / "me" ("mal", "uns", "us"): a prompt about Yap itself
+    /// ("in Yap, show the count") is no request for a page.
     enum PageAsk {
         case show, explain
 
@@ -115,7 +122,7 @@ enum Hook {
             if prompt.hasPrefix("Antworten aus Yap") { return nil }
             let options: NSString.CompareOptions = [.regularExpression, .caseInsensitive]
             guard prompt.range(of: #"\byap\b"#, options: options) != nil else { return nil }
-            if prompt.range(of: #"\b(zeig|zeige|show|tour|führ mich durch|fuehr mich durch|walk me through)\b"#, options: options) != nil {
+            if prompt.range(of: #"\b(zeig(e|st)?\s+(es\s+)?(mir|uns|mal)|show\s+(me|us)|tour|führ mich durch|fuehr mich durch|walk me through)\b"#, options: options) != nil {
                 self = .show
             } else if prompt.range(of: #"\b(erkl(ä|ae)r(e|en|st)?|explain)\b"#, options: options) != nil {
                 self = .explain
@@ -163,7 +170,8 @@ enum Hook {
             $0.state == .answered && !$0.delivered && $0.root == root && ($0.sessionID == nil || $0.sessionID == session)
         }
         guard !pending.isEmpty else { return (nil, []) }
-        return (AnswerText.compose(pending, comment: nil), pending.map(\.id.uuidString))
+        let comments = pending.compactMap(\.comment).joined(separator: "\n")
+        return (AnswerText.compose(pending, comment: comments), pending.map(\.id.uuidString))
     }
 }
 

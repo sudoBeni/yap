@@ -16,12 +16,9 @@ enum ScriptWriter {
         /// the segments apart; nil when it didn't (timing is then estimated
         /// over the whole chunk).
         let segments: [String]?
-        let cost: Double
     }
 
     static let separator = "§§§"
-    /// Why the last rewrite was dropped, for the `--rewrite` developer check.
-    nonisolated(unsafe) static var lastFailure: String?
 
     static let prompt = """
         You prepare text for a text-to-speech voice. Rewrite the input exactly as it should be spoken aloud, and \
@@ -47,10 +44,7 @@ enum ScriptWriter {
         let sentences = chunk.sentences.map { source.substring(with: $0.spoken) }
         let input = sentences.joined(separator: "\n\(separator)\n")
 
-        guard let url = apiURL(baseURL, "chat/completions") else {
-            lastFailure = "invalid base URL"
-            return nil
-        }
+        guard let url = apiURL(baseURL, "chat/completions") else { return nil }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.timeoutInterval = 25
@@ -61,35 +55,24 @@ enum ScriptWriter {
             "model": model,
             "temperature": 0,
             "max_tokens": max(400, chunk.text.count),
-            "usage": ["include": true],
             "messages": [["role": "system", "content": prompt], ["role": "user", "content": input]],
         ]
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)
 
-        guard let (data, response) = try? await URLSession.shared.data(for: request) else {
-            lastFailure = "no response"
-            return nil
-        }
-        guard (response as? HTTPURLResponse)?.statusCode == 200,
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200,
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let choices = json["choices"] as? [[String: Any]],
               let message = choices.first?["message"] as? [String: Any],
-              let content = message["content"] as? String else {
-            lastFailure = "HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0): \(String(decoding: data.prefix(400), as: UTF8.self))"
-            return nil
-        }
+              let content = message["content"] as? String else { return nil }
 
-        let cost = ((json["usage"] as? [String: Any])?["cost"] as? Double) ?? 0
         let parts = content.components(separatedBy: separator)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         let text = parts.filter { !$0.isEmpty }.joined(separator: " ")
         // A reply that is far shorter or longer than the input went off the rails.
         let ratio = Double(text.count) / Double(max(chunk.text.count, 1))
-        guard !text.isEmpty, ratio > 0.3, ratio < 3 else {
-            lastFailure = "unusable reply (\(text.count) chars for \(chunk.text.count)): \(content.prefix(300))"
-            return nil
-        }
+        guard !text.isEmpty, ratio > 0.3, ratio < 3 else { return nil }
         let kept = parts.count == sentences.count && !parts.contains(where: \.isEmpty)
-        return Script(text: text, segments: kept ? parts : nil, cost: cost)
+        return Script(text: text, segments: kept ? parts : nil)
     }
 }

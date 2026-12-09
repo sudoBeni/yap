@@ -4,13 +4,13 @@ import Foundation
 /// leaves open for the user, and the earlier ones it closed.
 ///
 ///     <yap>
-///     say: <spoken report, may run over several lines>
+///     say: <spoken report>
 ///     decide: <question> :: <options and recommendation>
 ///     todo: <what to do> :: <why, where, how>
 ///     done: #ab12 :: <what was done>
 ///     </yap>
 ///
-/// Replies written for Yappy (`Yappy: … Yappy out` and `Yappy todo:` lines)
+/// Every entry but brief: may run over several lines. Replies written for Yappy (`Yappy: … Yappy out` and `Yappy todo:` lines)
 /// are understood too, so projects with the old instructions keep working.
 struct Reply {
     struct Item {
@@ -34,14 +34,18 @@ struct Reply {
 
     var isEmpty: Bool { say.isEmpty && brief == nil && items.isEmpty && done.isEmpty }
 
-    /// The reply's text without the block, for reading along.
+    /// Yappy's report: from "Yappy:" to "Yappy out", over as many lines as it takes; without
+    /// the closing words, to the end of its line.
+    private static let legacySay = #"(?m)^[ \t>*_\-]*Yappy:\s*([\s\S]*?Yappy out|.*$)"#
+
+    /// The reply's text without the block (a bot's reply is read whole).
     static func strip(_ text: String) -> String {
         var text = text
-        if let block = text.range(of: #"(?m)^[ \t]*<yap>[ \t]*$[\s\S]*?(</yap>|\z)"#, options: .regularExpression) {
+        if let block = text.range(of: #"(?m)^[ \t]*<yap>[ \t]*$[\s\S]*?(^[ \t]*</yap>[ \t]*$|\z)"#, options: .regularExpression) {
             text.removeSubrange(block)
         }
-        text = text.replacingOccurrences(of: #"(?m)^[ \t>*_\-]*Yappy(:| todo:| decide:| done:)[\s\S]*?(Yappy out|$)"#,
-                                         with: "", options: .regularExpression)
+        text = text.replacingOccurrences(of: legacySay, with: "", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"(?m)^[ \t>*_\-]*Yappy (todo|decide|done):.*$"#, with: "", options: .regularExpression)
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
@@ -85,7 +89,8 @@ struct Reply {
                 flush()
                 key = String(line[match].dropLast()).trimmingCharacters(in: .whitespaces).lowercased()
                 value = String(line[match.upperBound...])
-            } else if key == "say" {
+            } else if key != nil, key != "brief" {
+                // An entry that runs on: the next lines belong to it (a path doesn't run on).
                 value += " " + line
             }
         }
@@ -97,10 +102,11 @@ struct Reply {
 
     private static func legacy(in text: String) -> Reply? {
         var reply = Reply()
-        if let say = text.range(of: #"(?m)^[ \t>*_\-]*Yappy:\s*([\s\S]*?)\s*(Yappy out|$)"#, options: .regularExpression) {
+        if let say = text.range(of: legacySay, options: .regularExpression) {
             reply.say = String(text[say])
                 .replacingOccurrences(of: #"^[ \t>*_\-]*Yappy:\s*"#, with: "", options: .regularExpression)
                 .replacingOccurrences(of: #"\s*Yappy out\s*$"#, with: "", options: .regularExpression)
+                .replacingOccurrences(of: #"\s*\n\s*"#, with: " ", options: .regularExpression)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
         }
         let pattern = try! NSRegularExpression(pattern: #"(?m)^[ \t>*_\-]*Yappy\s+(todo|decide|done)\s*:[ \t]*(.+)$"#,

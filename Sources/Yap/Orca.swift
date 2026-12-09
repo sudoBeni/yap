@@ -10,7 +10,8 @@ enum Orca {
     /// Sends text to an Orca chat. A busy chat queues it behind its turn, as
     /// if you had typed it; `now` steers the running turn instead.
     static func send(_ text: String, to session: String, now: Bool = false) async -> Bool {
-        var arguments = ["agent", "send", "orca_session_id:" + session, text, "--json"]
+        // As one "--text=…" argument: on its own, a text starting with "--" is taken for a flag.
+        var arguments = ["agent", "send", "orca_session_id:" + session, "--text=" + text, "--json"]
         if now { arguments.append("--now") }
         guard let json = await run(arguments) else { return false }
         return json["ok"] as? Bool == true
@@ -40,8 +41,12 @@ enum Orca {
                 } catch {
                     return continuation.resume(returning: nil)
                 }
+                // Orca answers within a second; one that hangs must not keep "sending" forever.
+                let timeout = DispatchWorkItem { if process.isRunning { process.terminate() } }
+                DispatchQueue.global().asyncAfter(deadline: .now() + 20, execute: timeout)
                 let data = pipe.fileHandleForReading.readDataToEndOfFile()
                 process.waitUntilExit()
+                timeout.cancel()
                 continuation.resume(returning: try? JSONSerialization.jsonObject(with: data) as? [String: Any])
             }
         }

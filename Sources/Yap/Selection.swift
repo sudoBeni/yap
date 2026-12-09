@@ -59,10 +59,6 @@ enum TextCapture {
         return FileManager.default.fileExists(atPath: electron.path)
     }
 
-    static func clipboard() -> String? {
-        NSPasteboard.general.string(forType: .string).flatMap { $0.isEmpty ? nil : $0 }
-    }
-
     private static func fromAccessibility() -> CapturedText? {
         let system = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(system, 1)

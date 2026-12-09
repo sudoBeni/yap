@@ -158,7 +158,7 @@ enum ItemsCommand {
     }
 
     /// The running app shows the change at once.
-    private static func notifyApp() {
+    static func notifyApp() {
         DistributedNotificationCenter.default().postNotificationName(changed, object: nil, userInfo: nil, deliverImmediately: true)
     }
 

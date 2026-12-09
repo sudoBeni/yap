@@ -7,7 +7,6 @@ import Foundation
 /// but English only. It speaks the English chunks; every other chunk, and every
 /// chunk while the model is still downloading, goes to the Apple voice.
 final class KokoroEngine: SpeechEngine {
-    let name = "Kokoro"
     let isRemote = false
     private let voice: String
     private let fallback: AppleEngine

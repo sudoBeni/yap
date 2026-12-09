@@ -105,8 +105,8 @@ private struct SettingsView: View {
                 }
                 LabeledContent("Tempo") {
                     HStack {
-                        Slider(value: $settings.speed, in: 0.7...2.5, step: 0.1)
-                        Text(settings.speed.formatted(.number.precision(.fractionLength(1)))  + "×").monospacedDigit()
+                        Slider(value: $settings.speed, in: ClipPlayer.speedRange, step: 0.1)
+                        Text(settings.speed.formatted(.number.precision(.fractionLength(1...2))) + "×").monospacedDigit()
                     }
                 }
             }
@@ -214,7 +214,9 @@ private struct SettingsView: View {
 
     private func checkKey() async {
         guard !settings.apiKey.isEmpty else { return keyStatus = "Einen Key gibt es auf openrouter.ai/keys." }
-        try? await Task.sleep(for: .milliseconds(600))
-        keyStatus = await CloudEngine.checkKey(settings.apiKey, baseURL: settings.cloudBaseURL) ?? "Key funktioniert."
+        // Still typing: the next check takes over, this one says nothing.
+        guard (try? await Task.sleep(for: .milliseconds(600))) != nil else { return }
+        let status = await CloudEngine.checkKey(settings.apiKey, baseURL: settings.cloudBaseURL) ?? "Key funktioniert."
+        if !Task.isCancelled { keyStatus = status }
     }
 }

@@ -14,7 +14,6 @@ struct SpeechClip {
 }
 
 protocol SpeechEngine: AnyObject {
-    var name: String { get }
     /// Synthesis takes seconds (network); worth bigger chunks and a head start.
     var isRemote: Bool { get }
     func synthesize(_ chunk: Chunk) async throws -> SpeechClip
@@ -56,7 +55,8 @@ func apiURL(_ baseURL: String, _ path: String) -> URL? {
     return base.appendingPathComponent(path)
 }
 
-/// Temporary audio files for the current reading.
+/// Temporary audio files: a reading's clips, which the reader removes when it lets them go, and
+/// the pieces of a briefing being shared.
 enum ClipFiles {
     static let directory = FileManager.default.temporaryDirectory.appendingPathComponent("Yap", isDirectory: true)
 
@@ -82,7 +82,6 @@ final class AppleEngine: SpeechEngine {
         var model: String
     }
 
-    let name = "Apple"
     let isRemote = false
     private let preferred: [String: String]
     private let rewriter: Rewriter?
@@ -245,7 +244,6 @@ final class CloudEngine: SpeechEngine {
 
     let config: Config
     let isRemote = true
-    var name: String { config.model.components(separatedBy: "/").last ?? config.model }
 
     init(config: Config) {
         self.config = config

@@ -37,8 +37,6 @@ final class ClipPlayer {
         set { timePitch.rate = newValue }
     }
 
-    var isPlaying: Bool { !paused }
-
     func play() {
         if !engine.isRunning { try? engine.start() }
         pausedAt = nil

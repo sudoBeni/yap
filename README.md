@@ -37,7 +37,7 @@ Claude Code ──hook──▶ Yap hook ──events.jsonl──▶ Yap.app ─
 - **Answers go back by themselves.** In an Orca chat, `orca agent send` delivers them at once (queued behind the turn
   if the chat is busy). Yap only does that after confirming the chat is really this session: a `claude` started from
   inside a chat inherits the chat's id. Anywhere else the answers come with your next prompt in that session (the
-  UserPromptSubmit hook adds them), and they're on the clipboard.
+  UserPromptSubmit hook adds them, with what you wrote beside them), and they're on the clipboard.
 - **Reading along.** Off, steps (what the agent writes between tool calls), or steps and thinking. Yap follows the
   transcript of the session you last prompted; a text counts as a step once something follows it, so the final reply
   is left to the summary. In an Orca chat you can step in from the island (`--now` steers the running turn).
@@ -88,13 +88,16 @@ Developer checks:
 | `Agents.swift` | follows the inbox: session states, replies, reading along (`TranscriptTail`) |
 | `Reply.swift` | the reply format (and Yappy's) |
 | `Items.swift`, `ItemFile.swift` | open items: take, answer, send |
-| `Orca.swift` | `orca agent send / show` |
+| `History.swift` | every summary, heard or not yet |
+| `Orca.swift`, `Projects.swift`, `Bots.swift` | `orca agent send / show`, Orca's project looks, Orca bots |
 | `Reader.swift` | reading aloud, queue, word timing |
 | `Island.swift`, `IslandViews.swift`, `BigView.swift`, `Focus.swift`, `Design.swift` | the notch window, its small and big views, focus mode |
 | `Check.swift`, `ItemsCommand.swift` | `Yap check` (forks find done items) and `Yap list / done / add / merge` (the yap-check skill) |
-| `Speech.swift`, `Chunker.swift`, `ScriptWriter.swift`, `ClipPlayer.swift` | voices, sentences, spoken form, playback |
+| `Speech.swift`, `Kokoro.swift`, `Chunker.swift`, `ScriptWriter.swift`, `ClipPlayer.swift` | voices, sentences, spoken form, playback |
+| `Briefing.swift`, `BriefingExport.swift` | briefing pages: open, play, keep, share with the voice inside |
 | `Selection.swift` | marked text and its on-screen highlight |
 | `Setup.swift`, `Settings.swift`, `SettingsWindow.swift` | hooks in Claude's settings, preferences |
+| `Developer.swift`, `Snapshot.swift` | the developer checks above, and a few more |
 
 ## Briefings
 

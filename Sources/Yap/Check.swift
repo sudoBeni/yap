@@ -98,6 +98,7 @@ enum Check {
             }
         }
         if !without.isEmpty { print("· \(without.count) Punkte ohne Session übersprungen") }
+        if closed > 0, !dryRun { ItemsCommand.notifyApp() }
         print(dryRun ? "Ergebnis (nichts geändert): \(closed) erledigt, \(stillOpen) offen."
                      : "Fertig: \(closed) abgehakt, \(stillOpen) noch offen.")
         exit(0)

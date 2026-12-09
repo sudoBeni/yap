@@ -39,6 +39,11 @@ final class Setup: ObservableObject {
 
     func connect() {
         error = nil
+        // A settings file Yap can't read is left alone: written anew, everything else in it would be gone.
+        guard !FileManager.default.fileExists(atPath: Self.settingsFile.path) || Self.readSettings() != nil else {
+            error = "~/.claude/settings.json ist kein gültiges JSON. Bring es in Ordnung, dann nochmal verbinden."
+            return
+        }
         do {
             var settings = Self.readSettings() ?? [:]
             var hooks = settings["hooks"] as? [String: Any] ?? [:]
@@ -52,7 +57,7 @@ final class Setup: ObservableObject {
             }
             settings["hooks"] = hooks
             try Self.writeSettings(settings)
-            Self.installSkill()
+            Self.installSkills()
         } catch {
             self.error = "Konnte die Claude-Einstellungen nicht schreiben: \(error.localizedDescription)"
         }
@@ -85,10 +90,10 @@ final class Setup: ObservableObject {
 
     // MARK: Skill
 
-    /// Yap's skills (yap-briefing, yap-tour), shipped in the app, into Claude's skills folder (updated on each connect).
+    /// Yap's skills, shipped in the app, into Claude's skills folder (updated on each connect).
     static let skills = ["yap-briefing", "yap-tour", "yap-check"]
 
-    static func installSkill() {
+    static func installSkills() {
         let fm = FileManager.default
         for name in skills {
             guard let source = Bundle.main.url(forResource: name, withExtension: nil) else { continue }

@@ -22,13 +22,12 @@ struct Chunk {
 enum Chunker {
     /// Splits text into sentence groups. The first chunk is kept short so audio
     /// starts quickly; the rest are synthesized ahead while earlier ones play.
-    static func chunks(from text: String, cleanup: Bool, firstLimit: Int = 160, limit: Int = 420) -> [Chunk] {
+    static func chunks(from text: String, firstLimit: Int = 160, limit: Int = 420) -> [Chunk] {
         let source = text as NSString
         var pieces: [(range: NSRange, spoken: String)] = []
         for range in sentenceRanges(in: source) {
             for part in split(range, in: source, limit: limit) {
-                let raw = source.substring(with: part)
-                let spoken = cleanup ? clean(raw) : collapse(raw)
+                let spoken = clean(source.substring(with: part))
                 if spoken.rangeOfCharacter(from: .alphanumerics) != nil {
                     pieces.append((part, spoken))
                 }

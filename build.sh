@@ -13,7 +13,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/Yap "$APP/Contents/MacOS/Yap"
 
-# Yap's skills (yap-briefing, yap-tour), installed into ~/.claude/skills when Yap connects.
+# Yap's skills (yap-briefing, yap-tour, yap-check), installed into ~/.claude/skills when Yap connects.
 for skill in Skill/*; do cp -R "$skill" "$APP/Contents/Resources/"; done
 
 # Licenses of what Yap builds on (FluidAudio, Kokoro).

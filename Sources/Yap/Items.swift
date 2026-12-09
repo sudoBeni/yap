@@ -24,15 +24,14 @@ final class Items: ObservableObject {
             .sorted { ($0.items.last?.created ?? .distantPast) > ($1.items.last?.created ?? .distantPast) }
     }
 
-    func reload() { reloadKeepingDrafts() }
-
-    /// Reloads (after a change from outside, or when a view opens), keeping answers typed but not saved yet.
-    func reloadKeepingDrafts() {
+    /// Reloads (after a change from outside, or when a view opens). Answers being typed stay as
+    /// they are here: only the app writes them, so what is on screen is never older than the file.
+    func reload() {
         guard !previewing else { return }
         let drafts = self.drafts
         all = ItemFile.load().map { item in
             var item = item
-            if item.isOpen, item.answer == nil, let draft = drafts[item.id] { item.answer = draft }
+            if item.isOpen, let draft = drafts[item.id] { item.answer = draft }
             return item
         }
     }
@@ -73,6 +72,9 @@ final class Items: ObservableObject {
                 let key = Self.key(new.title)
                 if let i = items.firstIndex(where: { $0.isOpen && $0.root == session.root && Self.key($0.title) == key }) {
                     if let detail = new.detail { items[i].detail = detail }
+                    // Asked again: the answer goes to the session that asks now.
+                    items[i].sessionID = session.id
+                    items[i].sessionTitle = session.title ?? items[i].sessionTitle
                     shown.append(items[i].id)
                 } else {
                     let item = OpenItem(kind: new.kind, title: new.title, detail: new.detail, root: session.root,
@@ -82,10 +84,11 @@ final class Items: ObservableObject {
                 }
             }
             for done in reply.done {
-                let match = items.firstIndex { item in
-                    item.state != .done && item.root == session.root
-                        && (done.ref.map { $0 == item.ref } ?? false || Self.key(item.title) == Self.key(done.title))
-                }
+                // By its #ref; else (or with a ref that is unknown) by its text.
+                let title = Self.key(done.title)
+                let candidates = items.indices.filter { items[$0].state != .done && items[$0].root == session.root }
+                let match = candidates.first { items[$0].ref == done.ref }
+                    ?? candidates.first { !title.isEmpty && Self.key(items[$0].title) == title }
                 guard let i = match else { continue }
                 items[i].state = .done
                 items[i].doneNote = done.note
@@ -108,13 +111,8 @@ final class Items: ObservableObject {
     }
 
     func saveDrafts() {
-        let drafts = all.filter { $0.isOpen && $0.answer != nil }
         guard !drafts.isEmpty else { return }
-        update { items in
-            for draft in drafts {
-                if let i = items.firstIndex(where: { $0.id == draft.id }) { items[i].answer = draft.answer }
-            }
-        }
+        update { _ in }
     }
 
     func toggleDone(_ id: UUID) {
@@ -164,11 +162,13 @@ final class Items: ObservableObject {
         let text = AnswerText.compose(answers, comment: comment)
         let sessionID = session?.id ?? answers.first?.sessionID ?? key
         update { items in
-            for answer in answers {
+            for (n, answer) in answers.enumerated() {
                 guard let i = items.firstIndex(where: { $0.id == answer.id }) else { continue }
                 items[i].answer = answer.answer
                 items[i].state = .answered
                 items[i].closed = Date()
+                // The comment travels with the first answer, so the hook can hand it over too.
+                items[i].comment = n == 0 && !comment.isEmpty ? comment : nil
                 // Delivered with your next prompt, unless Orca takes it now (below).
                 items[i].delivered = false
             }
@@ -182,6 +182,10 @@ final class Items: ObservableObject {
             if delivered {
                 markDelivered(answers.map(\.id.uuidString))
                 note(key, "An die Session geschickt")
+            } else if quiet, answers.isEmpty {
+                // A note alone has nothing to travel with: it stays in its field instead of getting lost.
+                if (comments[key] ?? "").isEmpty { comments[key] = comment }
+                note(key, "Nicht zugestellt: eine Notiz allein geht nur an Orca-Chats")
             } else if quiet {
                 note(key, "Kommt mit deinem nächsten Prompt in dieser Session mit")
             } else {

@@ -29,7 +29,6 @@ struct Session: Identifiable, Equatable {
     var since = Date()
 
     var project: String { (root as NSString).lastPathComponent }
-    var label: String { title ?? project }
 }
 
 /// Follows the hook's inbox and keeps the sessions' state: working, waiting
@@ -39,8 +38,6 @@ final class Agents: ObservableObject {
     static let shared = Agents()
 
     @Published private(set) var sessions: [String: Session] = [:]
-    /// When Yap last heard a reply with a Yap block; the canary for the instructions.
-    @Published private(set) var lastHeard: Date?
 
     private var source: DispatchSourceFileSystemObject?
     private var offset: UInt64 = 0
@@ -79,7 +76,6 @@ final class Agents: ObservableObject {
     /// Developer aid: sessions to show (see `Yap snapshot`).
     func preview(_ sessions: [Session]) {
         self.sessions = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) })
-        lastHeard = Date().addingTimeInterval(-120)
     }
 
     func start() {
@@ -119,7 +115,9 @@ final class Agents: ObservableObject {
                     if !FileManager.default.fileExists(atPath: Paths.inbox.path) {
                         FileManager.default.createFile(atPath: Paths.inbox.path, contents: nil)
                     }
-                    return self.watch()
+                    self.watch()
+                    // What the new file already holds came before the watch.
+                    return self.readInbox()
                 }
                 self.readInbox()
             }
@@ -157,13 +155,14 @@ final class Agents: ObservableObject {
         if session.bot == nil { session.bot = Bot.at(session.cwd) }
         session.app = event["app"] as? String ?? session.app
         session.transcript = event["transcript_path"] as? String ?? session.transcript
-        if session.title == nil, let prompt = event["prompt"] as? String {
+        if session.title == nil, let prompt = event["prompt"] as? String, !prompt.hasPrefix("Antworten aus Yap") {
             session.title = String(prompt.prefix(60)).replacingOccurrences(of: "\n", with: " ")
         }
 
         switch name {
         case "SessionStart":
-            session.state = .done
+            // New, resumed or cleared: it waits for a prompt. After compaction (mid-turn too) it is where it was.
+            if sessions[id] == nil || event["source"] as? String != "compact" { session.state = .done }
         case "UserPromptSubmit":
             session.state = .working
             session.since = Date()
@@ -218,8 +217,13 @@ final class Agents: ObservableObject {
             guard let chat = await Orca.chat(orca) else { continue }
             guard let last = chat.lastMessage, !key(last).isEmpty, key(last) == key(reply) else { continue }
             sessions[id]?.orca = orca
+            // Old chats make room (in no order, a dictionary has none), but never this one or a listed session's.
+            if orcaChats.count > 300 {
+                let live = orcaChats.filter { sessions[$0.key] != nil }
+                orcaChats = Dictionary(uniqueKeysWithValues: orcaChats.prefix(200).map { ($0.key, $0.value) })
+                    .merging(live) { kept, _ in kept }
+            }
             orcaChats[id] = orca
-            if orcaChats.count > 300 { orcaChats = Dictionary(uniqueKeysWithValues: orcaChats.suffix(200).map { ($0.key, $0.value) }) }
             UserDefaults.standard.set(orcaChats, forKey: "orcaChats")
             if let title = chat.title { sessions[id]?.title = title }
             return
@@ -242,7 +246,6 @@ final class Agents: ObservableObject {
             return
         }
         guard let reply = Reply.parse(text) else { return }
-        lastHeard = Date()
         let (items, closed) = Items.shared.take(reply, from: session)
         // A briefing opens, ready to play when you are; the short summary is read as usual.
         if let brief = reply.brief, FileManager.default.fileExists(atPath: brief) {
@@ -267,6 +270,15 @@ final class Agents: ObservableObject {
         tails[id] = TranscriptTail(path: transcript) { [weak self] update in
             MainActor.assumeIsolated {
                 guard let self, var session = self.sessions[id] else { return }
+                if case .interrupted = update {
+                    // You stopped the turn (esc, or a declined tool): no Stop event comes, it waits for you.
+                    session.state = .done
+                    session.since = Date()
+                    self.sessions[id] = session
+                    self.tails[id]?.finish()
+                    self.tails[id] = nil
+                    return
+                }
                 if session.state == .waiting {
                     session.state = .working
                     self.sessions[id] = session
@@ -278,7 +290,7 @@ final class Agents: ObservableObject {
                 case .message(let text):
                     if StepFilter.isForYou(text, language: session.language) { Reader.shared.readAlong(text, session: session) }
                 case .thinking(let text): if mode == .thinking { Reader.shared.readAlong(text, session: session, thinking: true) }
-                case .activity: break
+                case .activity, .interrupted: break
                 }
             }
         }
@@ -295,6 +307,8 @@ final class TranscriptTail {
         case thinking(String)
         /// The file grew, nothing to read.
         case activity
+        /// You interrupted the turn; what the agent wrote last is dropped, not read.
+        case interrupted
     }
 
     private let path: String
@@ -352,6 +366,10 @@ final class TranscriptTail {
         guard let type = entry["type"] as? String, type == "assistant" || type == "user",
               let message = entry["message"] as? [String: Any] else { return }
         let blocks = message["content"] as? [[String: Any]] ?? []
+        if type == "user", blocks.contains(where: { ($0["text"] as? String)?.hasPrefix("[Request interrupted by user") == true }) {
+            pending = nil
+            return onUpdate(.interrupted)
+        }
         // Anything after a text means that text was a step, not the end.
         if let text = pending {
             pending = nil

@@ -6,7 +6,7 @@ import WebKit
 /// sample data to PNGs, to look at the design without a screen recording.
 @MainActor
 enum Snapshot {
-    static func run(into folder: String) {
+    static func run(into folder: String) -> Never {
         let app = NSApplication.shared
         app.setActivationPolicy(.prohibited)
         let session = Session(id: "s1", cwd: "/x/beerapp", root: "/x/beerapp", title: "Runden-Ansicht aufräumen",
@@ -105,7 +105,7 @@ enum Snapshot {
 /// as Yap's window shows it, at a step, with the dot where it would point.
 @MainActor
 enum BriefShot {
-    static func run(page: String, out: String, step: Int?, sentence: Int) {
+    static func run(page: String, out: String, step: Int?, sentence: Int) -> Never {
         NSApplication.shared.setActivationPolicy(.prohibited)
         let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 1040, height: 780))
         // Far off screen, so nothing flashes while a session checks its page (animations are off below,

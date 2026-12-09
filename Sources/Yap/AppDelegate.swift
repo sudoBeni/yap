@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installEditMenu()
+        ClipFiles.clear()  // audio left over from the last run
         _ = Briefing.shared  // keeps earlier briefings in ~/Documents/Yap Briefings
         Projects.shared.refresh()  // Orca's project names, colors and icons
         let mods = optionKey | shiftKey
@@ -34,7 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if CommandLine.arguments.contains("--settings") { SettingsWindow.shared.show() }
         // `Yap done / add / merge` changed the items: show it, keeping answers being typed.
         DistributedNotificationCenter.default().addObserver(forName: ItemsCommand.changed, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { Items.shared.reloadKeepingDrafts() }
+            MainActor.assumeIsolated { Items.shared.reload() }
         }
         // A second launch (see main.swift) exits and asks this one to show itself instead.
         DistributedNotificationCenter.default().addObserver(forName: .init("dev.slackers.yap.show"), object: nil, queue: .main) { note in

@@ -591,7 +591,7 @@ struct MenuView: View {
 
     /// Top: what is playing (folded away), else everything new in one click.
     @ViewBuilder private var nowRow: some View {
-        let unheard = history.entries.filter { !$0.heard }.count
+        let unheard = history.unheardCount
         if let current = reader.current, reader.isActive || reader.isPaused {
             VStack(spacing: 8) {
                 HStack(spacing: 8) {

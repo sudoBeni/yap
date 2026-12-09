@@ -45,7 +45,7 @@ struct BigView: View {
     private func sidebar(_ groups: [ProjectGroup]) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 2) {
-                let unheard = history.entries.filter { !$0.heard }.count
+                let unheard = history.unheardCount
                 NavRow(page: .new, symbol: "headphones", title: "Neu", count: unheard, color: .accent)
                 NavRow(page: .open, symbol: "questionmark.circle", title: "Offen", count: items.open.count, color: .waiting)
                 NavRow(page: .briefings, symbol: "play.rectangle", title: "Briefings", count: briefing.recent.count, color: nil)
@@ -661,7 +661,7 @@ private struct PlayerBar: View {
                 IdlePlay(text: "„\(briefing.title ?? "Briefing")“ abspielen · \(briefing.steps.count) Schritte") { briefing.play() }
                 Spacer()
             } else {
-                let unheard = history.entries.filter { !$0.heard }.count
+                let unheard = history.unheardCount
                 if unheard > 0 {
                     IdlePlay(text: unheard == 1 ? "1 neue Meldung anhören" : "\(unheard) neue Meldungen anhören") { reader.hearAllUnheard() }
                 } else {

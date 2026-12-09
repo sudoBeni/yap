@@ -61,10 +61,11 @@ enum BriefingExport {
         for step in sentences {
             var clips: [String] = []
             for sentence in step {
-                let chunks = Chunker.chunks(from: sentence, cleanup: true, firstLimit: 2000, limit: 2000)
+                let chunks = Chunker.chunks(from: sentence, firstLimit: 2000, limit: 2000)
                 var files: [URL] = []
-                for chunk in chunks { files.append(try await engine.synthesize(chunk).url) }
                 let m4a = ClipFiles.newURL("m4a")
+                defer { for file in files + [m4a] { try? FileManager.default.removeItem(at: file) } }
+                for chunk in chunks { files.append(try await engine.synthesize(chunk).url) }
                 try encode(files, to: m4a)
                 clips.append("data:audio/mp4;base64," + (try Data(contentsOf: m4a)).base64EncodedString())
                 done += 1

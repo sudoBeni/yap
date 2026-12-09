@@ -62,6 +62,8 @@ struct OpenItem: Codable, Identifiable, Hashable {
     var sessionTitle: String?
     /// Your answer to a decision.
     var answer: String?
+    /// What you wrote beside your answers when you sent them; it travels with them.
+    var comment: String?
     /// The answer reached the session (sent to an Orca chat, or handed to the
     /// agent with your next prompt).
     var delivered = false
@@ -75,14 +77,17 @@ struct OpenItem: Codable, Identifiable, Hashable {
     var isOpen: Bool { state == .open }
 }
 
-/// The items, in one JSON file. Writes take a lock, since the hook reads and
-/// marks answers delivered while the app is running.
+/// The items, in one JSON file. Writes take a lock, since the hook marks answers
+/// delivered and the command line closes items while the app is running.
 enum ItemFile {
-    static func load() -> [OpenItem] {
+    static func load() -> [OpenItem] { read() ?? [] }
+
+    /// The saved items; nil when there is a file that can't be read as items.
+    private static func read() -> [OpenItem]? {
         guard let data = try? Data(contentsOf: Paths.items) else { return [] }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return (try? decoder.decode([OpenItem].self, from: data)) ?? []
+        return try? decoder.decode([OpenItem].self, from: data)
     }
 
     /// Loads, changes and saves the items under a lock; returns the result.
@@ -96,7 +101,16 @@ enum ItemFile {
                 close(lock)
             }
         }
-        var items = load()
+        var items: [OpenItem]
+        if let saved = read() {
+            items = saved
+        } else {
+            // A file Yap can't read (damaged, or written by a newer Yap) is put aside, not overwritten.
+            let aside = Paths.support.appendingPathComponent("items.unreadable.json")
+            try? FileManager.default.removeItem(at: aside)
+            try? FileManager.default.copyItem(at: Paths.items, to: aside)
+            items = []
+        }
         change(&items)
         // Closed items stay a week, for the record; then they go.
         let cutoff = Date().addingTimeInterval(-7 * 24 * 3600)

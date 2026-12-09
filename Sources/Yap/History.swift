@@ -67,7 +67,7 @@ final class History: ObservableObject {
     func unheard(root: String) -> [Entry] { entries.filter { $0.root == root && !$0.heard } }
     func heard(root: String) -> [Entry] { entries.filter { $0.root == root && $0.heard }.reversed() }
     var unheardRoots: [String] { Array(Set(entries.filter { !$0.heard }.map(\.root))) }
-    var unheardCount: Int { entries.filter { !$0.heard }.count }
+    var unheardCount: Int { entries.count { !$0.heard } }
     /// Newest first, all projects.
     var recent: [Entry] { entries.reversed() }
 
