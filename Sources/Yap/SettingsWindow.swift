@@ -57,6 +57,9 @@ private struct SettingsView: View {
                      ? "Meldet sich ein Projekt, während Yap ein anderes vorliest, wartet es oben in der Notch und kommt danach dran, ein Projekt nach dem anderen."
                      : "Meldet sich ein Projekt, während Yap ein anderes vorliest, wartet es oben in der Notch, bis du es anklickst. So redet nie ein Projekt ins andere.")
                     .font(.caption).foregroundStyle(.secondary)
+                Toggle("Fokus: ein Wort nach dem anderen (⌥⇧F)", isOn: $settings.focusMode)
+                Text("Zeigt beim Vorlesen das gesprochene Wort immer an derselben Stelle statt des ganzen Absatzes, so müssen die Augen nicht wandern.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
 
             Section("Stimme") {

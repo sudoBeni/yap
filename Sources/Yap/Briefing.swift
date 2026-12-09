@@ -3,12 +3,12 @@ import Combine
 import WebKit
 
 /// A narrated briefing (the yap-briefing skill): an HTML page with steps,
-/// each carrying what the voice says while it is shown. Yap opens it in a
-/// window of its own and waits; when you press play on the page, Yap reads
+/// each carrying what the voice says while it is shown. Yap opens it in the
+/// big island and waits; when you press play (on the page or below it), Yap reads
 /// the steps and the page follows the voice, with Yap's dot pointing at what
 /// each sentence is about. Pause, jump to a step, play again whenever you like.
 @MainActor
-final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScriptMessageHandler, NSWindowDelegate {
+final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScriptMessageHandler {
     static let shared = Briefing()
 
     struct Recent: Codable, Identifiable, Equatable {
@@ -29,15 +29,19 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
     /// The last briefings, newest first, to open again from the menu.
     @Published private(set) var recent: [Recent] = []
 
-    private var window: NSWindow?
-    private var web: WKWebView?
-    private var url: URL?
-    private var steps: [String] = []
+    /// The page the big island shows; it lives on while the island is closed, so the voice goes on.
+    private(set) var web: WKWebView?
+    /// The briefing open in the island.
+    @Published private(set) var url: URL?
+    @Published private(set) var title: String?
+    @Published private(set) var steps: [String] = []
+    /// The step the voice is at, -1 before it starts.
+    @Published private(set) var step = -1
+    /// While sharing: how far the copy with the voice is, or why it failed.
+    @Published private(set) var shareStatus: String?
     private var session: Session?
-    private var step = -1
     private var sentence = -1
     private var subscriptions: Set<AnyCancellable> = []
-    private var shareButton: NSButton?
     private var sharing = false
     private var shareWhenLoaded = false
 
@@ -162,7 +166,7 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
         recent.insert(Recent(path: url.path, title: title, date: Date(), project: project, root: session.root), at: 0)
         recent = Array(recent.prefix(300))
         saveRecent()
-        // One briefing at a time: a new one waits until the one playing is done (it's in the menu already).
+        // One briefing at a time: a new one waits until the one playing is done (it's in the list already).
         if Reader.shared.isBriefing { waiting = url } else { open(url) }
     }
 
@@ -192,7 +196,7 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
         }
     }
 
-    @objc private func shareCurrent() {
+    func shareCurrent() {
         guard !sharing, let url, let web else { return }
         sharing = true
         let split = "JSON.stringify([...document.querySelectorAll('section.step')].map(s => { const t = s.dataset.say || ''; "
@@ -204,11 +208,11 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
                     .flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [[String]] }?
                     .map { $0.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty } } ?? []
                 guard !sentences.joined().isEmpty else { return self.shareFinished(nil, error: "Die Seite hat keinen Text zum Vorlesen.") }
-                self.shareButton?.title = "Ton wird erstellt …"
+                self.shareStatus = "Ton wird erstellt …"
                 Task { @MainActor in
                     do {
                         let file = try await BriefingExport.withVoice(url, sentences: sentences) { [weak self] fraction in
-                            self?.shareButton?.title = "Ton wird erstellt … \(Int(fraction * 100)) %"
+                            self?.shareStatus = "Ton wird erstellt … \(Int(fraction * 100)) %"
                         }
                         self.shareFinished(file, error: nil)
                     } catch {
@@ -221,16 +225,14 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
 
     private func shareFinished(_ file: URL?, error: String?) {
         sharing = false
-        shareButton?.title = "Teilen …"
-        guard let file, let button = shareButton else {
-            let alert = NSAlert()
-            alert.messageText = "Teilen ging nicht"
-            alert.informativeText = error ?? ""
-            if let window { alert.beginSheetModal(for: window) }
+        guard let file else {
+            shareStatus = "Teilen ging nicht" + (error.map { ": " + $0 } ?? "")
             return
         }
+        shareStatus = nil
+        // The Finder shows the copy; the island makes room for it.
+        Island.shared.closeBig()
         NSWorkspace.shared.activateFileViewerSelecting([file])
-        NSSharingServicePicker(items: [file]).show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
     }
 
     /// Shows the page's file in the Finder.
@@ -243,19 +245,37 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
         NSWorkspace.shared.open(URL(fileURLWithPath: path))
     }
 
-    /// Opens a briefing page (again).
+    /// Opens a briefing page (again) in the big island, ready to play.
     func open(_ url: URL) {
+        Island.shared.open(.briefings)
+        load(url)
+    }
+
+    /// Shows a page in the island without opening it (the newest, when the list opens).
+    func load(_ url: URL) {
+        guard url.standardizedFileURL != self.url?.standardizedFileURL else { return }
         if Reader.shared.isBriefing { Reader.shared.dismiss() }
         self.url = url
+        title = recent.first { $0.path == url.path }?.title
+        shareStatus = nil
         sentState = ""   // a new page starts idle
         steps = []
         step = -1
         sentence = -1
-        let web = self.web ?? makeWindow()
+        let web = self.web ?? makeWebView()
         web.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
-        Island.shared.menuOpen = false
-        NSApp.activate(ignoringOtherApps: true)
-        window?.makeKeyAndOrderFront(nil)
+    }
+
+    /// Plays the open page from `step` (or on, when paused).
+    func play(from step: Int? = nil) {
+        let reader = Reader.shared
+        if reader.isBriefing, reader.isPaused, step == nil || step == self.step {
+            reader.togglePause()
+        } else if !steps.isEmpty {
+            self.step = -1
+            self.sentence = -1
+            reader.brief(steps, from: step ?? 0, session: session)
+        }
     }
 
     /// The voice reached sentence `sentence` of step `step`.
@@ -308,13 +328,7 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
         let reader = Reader.shared
         switch action {
         case "play":
-            let from = body["step"] as? Int
-            if reader.isBriefing, reader.isPaused, from == nil || from == step {
-                reader.togglePause()
-            } else if !steps.isEmpty {
-                step = -1
-                reader.brief(steps, from: from ?? 0, session: session)
-            }
+            play(from: body["step"] as? Int)
         case "pause":
             if reader.isBriefing, !reader.isPaused { reader.togglePause() }
         default:
@@ -323,10 +337,9 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        // The page's own title names the window and the entry in the menu.
+        // The page's own title names it in the island and in the list.
         if let title = webView.title, !title.isEmpty, let path = url?.path {
-            window?.title = title
-            window?.representedURL = url
+            self.title = title
             if let index = recent.firstIndex(where: { $0.path == path }), recent[index].title != title {
                 recent[index].title = title
                 saveRecent()
@@ -355,50 +368,14 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
         decisionHandler(.allow)
     }
 
-    // MARK: Window
+    // MARK: Page
 
-    /// Closing the window ends its reading.
-    func windowWillClose(_ notification: Notification) {
-        if Reader.shared.isBriefing { Reader.shared.dismiss() }
-        if waiting != nil { DispatchQueue.main.async { [weak self] in self?.openWaiting() } }
-    }
-
-    private func makeWindow() -> WKWebView {
-        let screen = NSScreen.main?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
-        let size = CGSize(width: min(1040, screen.width - 80), height: min(780, screen.height - 80))
-        let window = NSWindow(contentRect: CGRect(x: screen.midX - size.width / 2, y: screen.midY - size.height / 2,
-                                                  width: size.width, height: size.height),
-                              styleMask: [.titled, .closable, .resizable, .miniaturizable],
-                              backing: .buffered, defer: false)
-        // A real title bar: a web view under a transparent one takes the clicks, so the window can't be dragged.
-        window.title = "Briefing"
-        window.minSize = CGSize(width: 560, height: 420)
-        window.isReleasedWhenClosed = false
-        window.appearance = NSAppearance(named: .darkAqua)
-        window.backgroundColor = NSColor(white: 0.05, alpha: 1)
-        window.delegate = self
-        window.setFrameAutosaveName("YapBriefing")
-        // "Teilen …": a copy with Yap's voice inside, for people without Yap.
-        let button = NSButton(title: "Teilen …", target: self, action: #selector(shareCurrent))
-        button.bezelStyle = .accessoryBarAction
-        button.toolTip = "Eine Kopie mit Yaps Stimme darin, die in jedem Browser abspielt"
-        button.sizeToFit()
-        let accessory = NSTitlebarAccessoryViewController()
-        let holder = NSView(frame: NSRect(x: 0, y: 0, width: button.frame.width + 16, height: 28))
-        button.frame.origin = NSPoint(x: 4, y: (28 - button.frame.height) / 2)
-        holder.addSubview(button)
-        accessory.view = holder
-        accessory.layoutAttribute = .trailing
-        window.addTitlebarAccessoryViewController(accessory)
-        shareButton = button
+    private func makeWebView() -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.userContentController.add(WeakHandler(self), name: "yap")
-        let web = WKWebView(frame: window.contentView!.bounds, configuration: configuration)
-        web.autoresizingMask = [.width, .height]
+        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 900, height: 600), configuration: configuration)
         web.navigationDelegate = self
         web.setValue(false, forKey: "drawsBackground")
-        window.contentView?.addSubview(web)
-        self.window = window
         self.web = web
         return web
     }

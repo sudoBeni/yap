@@ -56,6 +56,7 @@ struct ProjectChip: View {
 /// sentence and word, the controls, and for a summary its open items.
 struct ReadingView: View {
     @ObservedObject private var reader = Reader.shared
+    @ObservedObject private var settings = Settings.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -63,14 +64,16 @@ struct ReadingView: View {
             if !reader.waiting.isEmpty { InboxStrip() }
             if let message = reader.message { Notice(text: message) }
             if reader.current != nil && !reader.chunkText.isEmpty && (reader.isActive || reader.isFinished) {
-                Paragraph()
+                if Settings.shared.focusMode && reader.isActive {
+                    FocusReading(width: Island.readingWidth - 36).frame(maxWidth: .infinity)
+                } else {
+                    Paragraph()
+                }
                 Controls()
             }
             if let reading = reader.current {
                 if reading.kind == .summary, !(reading.items.isEmpty && reading.closed.isEmpty) {
-                    Divider().overlay(Color.white.opacity(0.08))
-                    ItemsPanel(ids: reading.items, closed: reading.closed, session: reading.session,
-                               root: reading.session?.root ?? "")
+                    ReadingItemsCard(reading: reading)
                 } else if case .along = reading.kind, let session = reading.session, session.orca != nil {
                     InterveneField(session: session)
                 }
@@ -198,6 +201,7 @@ private struct Controls: View {
                     icon("forward.end.fill", help: "Überspringen, zur nächsten Ansage") { reader.skip() }
                 }
                 Spacer()
+                FocusToggle().padding(.trailing, 4)
                 HStack(spacing: 0) {
                     icon("minus", help: "Langsamer (⌥⇧↓)") { reader.changeSpeed(by: -0.1) }
                     Text(reader.speed.formatted(.number.precision(.fractionLength(1...2))) + "×")
@@ -271,6 +275,49 @@ private struct InterveneField: View {
 }
 
 // MARK: - Open items
+
+/// What a summary leaves open, set apart so you see at once what it asks of you,
+/// with the answers right there.
+struct ReadingItemsCard: View {
+    let reading: Reader.Reading
+    var title = true
+    @ObservedObject private var items = Items.shared
+
+    var body: some View {
+        let open = reading.items.compactMap(items.item).filter(\.isOpen)
+        let decisions = open.filter { $0.kind == .decision }.count
+        VStack(alignment: .leading, spacing: 12) {
+            if title {
+                HStack(spacing: 7) {
+                    Image(systemName: decisions > 0 ? "questionmark.bubble.fill" : "checklist")
+                        .font(.system(size: 12))
+                        .foregroundStyle(decisions > 0 ? Color.waiting : .white.opacity(0.6))
+                    Text(heading(decisions: decisions, todos: open.count - decisions))
+                        .font(.system(size: 12, weight: .semibold))
+                    Spacer()
+                    if let name = reading.projectName {
+                        Text(name).font(.system(size: 11)).foregroundStyle(.white.opacity(0.4)).lineLimit(1)
+                    }
+                }
+            }
+            ItemsPanel(ids: reading.items, closed: reading.closed, session: reading.session,
+                       root: reading.session?.root ?? "")
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(decisions > 0 ? Color.waiting.opacity(0.07) : Color.surface,
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .strokeBorder(decisions > 0 ? Color.waiting.opacity(0.25) : Color.white.opacity(0.06), lineWidth: 1))
+    }
+
+    private func heading(decisions: Int, todos: Int) -> String {
+        var parts: [String] = []
+        if decisions > 0 { parts.append(decisions == 1 ? "1 Frage an dich" : "\(decisions) Fragen an dich") }
+        if todos > 0 { parts.append(todos == 1 ? "1 Todo" : "\(todos) Todos") }
+        return parts.isEmpty ? "Erledigt" : parts.joined(separator: " · ")
+    }
+}
 
 /// Decisions to answer and todos to tick off, a line for anything else you
 /// want to say, and one button that sends it all to the session.
@@ -421,102 +468,39 @@ private struct ItemRow: View {
     }
 }
 
-// MARK: - Menu
+// MARK: - Projects
 
-/// The island when you point at it: running sessions, open items by project,
-/// and the few switches that matter.
-struct MenuView: View {
-    @ObservedObject private var agents = Agents.shared
-    @ObservedObject private var items = Items.shared
-    @ObservedObject private var settings = Settings.shared
-    @ObservedObject private var setup = Setup.shared
-    @ObservedObject private var briefing = Briefing.shared
-    @ObservedObject private var reader = Reader.shared
-    @ObservedObject private var projects = Projects.shared
-    @ObservedObject private var history = History.shared
-    /// The project opened from the list (or the whole history); nil shows the list.
-    @State private var selected: String?
-    /// The project's history shown in full, not just the last few.
-    @State private var allHistory = false
-    static let historyKey = "#history"
-    static let briefingsKey = "#briefings"
-
-    init(selected: String? = nil) { _selected = State(initialValue: selected) }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if !setup.connected { connectBanner }
-            if setup.yappyInstructions { yappyBanner }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    if selected == Self.historyKey {
-                        historyList
-                    } else if selected == Self.briefingsKey {
-                        briefingList
-                    } else if let root = selected, let group = groups.first(where: { $0.root == root }) {
-                        projectDetail(group)
-                    } else {
-                        if !groups.isEmpty { projectList }
-                        if !briefing.recent.isEmpty { briefings }
-                        if !history.entries.isEmpty { recentHistory }
-                    }
-                    if selected == nil && groups.isEmpty && briefing.recent.isEmpty && history.entries.isEmpty && setup.connected {
-                        Text("Gerade ist nichts offen.")
-                            .font(.system(size: 12)).foregroundStyle(.white.opacity(0.45))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-            }
-            .scrollIndicators(.never)
-            .frame(maxHeight: 520)
-            .fixedSize(horizontal: false, vertical: true)
-            footer
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .padding(.bottom, 16)
-        .frame(width: Island.menuWidth)
-        .onAppear {
-            items.reload()
-            setup.refresh()
-        }
-        .onDisappear { selected = nil; allHistory = false }
-    }
-
-    // MARK: Projects
-
-    /// Everything the menu knows about one project: its sessions, open items and waiting readings.
-    struct ProjectGroup: Identifiable {
-        let root: String
-        var sessions: [Session] = []
-        var items: [OpenItem] = []
-        var waiting: Reader.Waiting?
-        /// Summaries not heard to the end yet.
-        var unheard = 0
-        var id: String { root }
-        var bot: Bot? { sessions.first?.bot ?? Bot.at(root) }
-        var name: String { bot?.name ?? Projects.shared.look(root).name }
-        var isWaiting: Bool { sessions.contains { $0.state == .waiting } }
-        var isWorking: Bool { sessions.contains { $0.state == .working } }
-        var decisions: Int { items.filter { $0.kind == .decision }.count }
-    }
+/// Everything Yap knows about one project: its sessions, open items and what it has to say.
+struct ProjectGroup: Identifiable {
+    let root: String
+    var sessions: [Session] = []
+    var items: [OpenItem] = []
+    var waiting: Reader.Waiting?
+    /// Summaries not heard to the end yet.
+    var unheard = 0
+    var id: String { root }
+    var bot: Bot? { sessions.first?.bot ?? Bot.at(root) }
+    var name: String { bot?.name ?? Projects.shared.look(root).name }
+    var isWaiting: Bool { sessions.contains { $0.state == .waiting } }
+    var isWorking: Bool { sessions.contains { $0.state == .working } }
+    var decisions: Int { items.filter { $0.kind == .decision }.count }
 
     /// Projects with something going on, the ones that want you first.
-    private var groups: [ProjectGroup] {
+    @MainActor static var all: [ProjectGroup] {
         var byRoot: [String: ProjectGroup] = [:]
-        for session in agents.sorted { byRoot[session.root, default: ProjectGroup(root: session.root)].sessions.append(session) }
-        for group in items.byProject { byRoot[group.root, default: ProjectGroup(root: group.root)].items = group.items }
-        for waiting in reader.waiting {
+        for session in Agents.shared.sorted { byRoot[session.root, default: ProjectGroup(root: session.root)].sessions.append(session) }
+        for group in Items.shared.byProject { byRoot[group.root, default: ProjectGroup(root: group.root)].items = group.items }
+        for waiting in Reader.shared.waiting {
             let root = waiting.session?.root ?? waiting.id
             byRoot[root, default: ProjectGroup(root: root)].waiting = waiting
         }
         // A project that made a briefing lately stays in the list, so its briefings are a click away.
         let lately = Date().addingTimeInterval(-3 * 24 * 3600)
-        for item in briefing.recent where item.date > lately {
+        for item in Briefing.shared.recent where item.date > lately {
             if let root = item.root, byRoot[root] == nil { byRoot[root] = ProjectGroup(root: root) }
         }
-        for root in history.unheardRoots {
-            byRoot[root, default: ProjectGroup(root: root)].unheard = history.unheard(root: root).count
+        for root in History.shared.unheardRoots {
+            byRoot[root, default: ProjectGroup(root: root)].unheard = History.shared.unheard(root: root).count
         }
         func rank(_ g: ProjectGroup) -> Int {
             if g.waiting != nil || g.unheard > 0 { return 0 }
@@ -529,286 +513,135 @@ struct MenuView: View {
                 : ($0.items.last?.created ?? .distantPast) > ($1.items.last?.created ?? .distantPast)
         }
     }
+}
 
-    private var projectList: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            SectionLabel(text: "Projekte", trailing: agents.lastHeard.map {
-                "zuletzt gehört " + RelativeDateTimeFormatter().localizedString(for: $0, relativeTo: Date())
-            })
-            .padding(.bottom, 2)
-            ForEach(groups) { group in
-                Hover { hovering in
-                    Button { selected = group.root } label: {
-                        HStack(spacing: 10) {
-                            ProjectIcon(root: group.root, bot: group.bot, size: 22)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(group.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                                Text(status(group)).font(.system(size: 11))
-                                    .foregroundStyle(group.isWaiting ? Color.waiting : .white.opacity(0.45)).lineLimit(1)
-                            }
-                            Spacer(minLength: 6)
-                            if group.unheard > 0 {
-                                badge("\(group.unheard)", symbol: "speaker.wave.2.fill", color: Color.project(group.root))
-                                    .help("Noch nicht angehört")
-                            }
-                            if group.decisions > 0 {
-                                badge("\(group.decisions)", symbol: "questionmark", color: .waiting).help("Offene Entscheidungen")
-                            }
-                            if group.items.count > group.decisions {
-                                badge("\(group.items.count - group.decisions)", symbol: "checklist", color: .white.opacity(0.6))
-                                    .help("Offene Todos")
-                            }
-                            Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(.white.opacity(0.3))
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 7)
-                        .background(hovering ? Color.surface : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-    }
+/// A small pill with a count: ▶ 3 (new, click hears it) or ? 12 (decisions waiting).
+struct CountPill: View {
+    let symbol: String
+    let count: Int
+    let color: Color
 
-    private func status(_ group: ProjectGroup) -> String {
-        if group.isWaiting { return "wartet auf dich" }
-        if group.unheard > 0 { return group.unheard == 1 ? "1 Meldung nicht angehört" : "\(group.unheard) Meldungen nicht angehört" }
-        if let working = group.sessions.first(where: { $0.state == .working }) { return "arbeitet" + (working.title.map { " · " + $0 } ?? "") }
-        if let title = group.sessions.first?.title { return title }
-        if !group.items.isEmpty { return "offene Punkte" }
-        let pages = briefing.recent.filter { $0.root == group.root }.count
-        return pages == 1 ? "1 Briefing" : pages > 1 ? "\(pages) Briefings" : "ruhig"
-    }
-
-    private func badge(_ text: String, symbol: String, color: Color) -> some View {
+    var body: some View {
         HStack(spacing: 3) {
-            Image(systemName: symbol).font(.system(size: 8, weight: .bold))
-            Text(text).font(.system(size: 11, weight: .semibold).monospacedDigit())
+            Image(systemName: symbol).font(.system(size: 7, weight: .black))
+            Text("\(count)").font(.system(size: 11, weight: .semibold).monospacedDigit())
         }
         .foregroundStyle(color)
-        .padding(.horizontal, 6)
-        .padding(.vertical, 2)
-        .background(color.opacity(0.14), in: Capsule())
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(color.opacity(0.15), in: Capsule())
     }
+}
 
-    /// One project: what it wants to say, its sessions, its open items.
-    private func projectDetail(_ group: ProjectGroup) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 8) {
-                Button { selected = nil } label: {
-                    Image(systemName: "chevron.left").font(.system(size: 12, weight: .semibold))
-                }
-                .buttonStyle(QuietButtonStyle())
-                .help("Alle Projekte")
-                ProjectIcon(root: group.root, bot: group.bot, size: 22)
-                Text(group.name).font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                Spacer()
-            }
-            let unheard = history.unheard(root: group.root)
-            if !unheard.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Hover { hovering in
-                        Button { reader.hearUnheard(root: group.root) } label: {
-                            HStack(spacing: 10) {
-                                Image(systemName: "play.fill").font(.system(size: 11)).foregroundStyle(Color.project(group.root))
-                                Text(unheard.count == 1 ? "1 Meldung nicht angehört" : "\(unheard.count) Meldungen nicht angehört")
-                                    .font(.system(size: 13, weight: .medium))
-                                Spacer(minLength: 4)
-                                Text(unheard.count == 1 ? "Anhören" : "Alle anhören").font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(Color.project(group.root))
-                            }
-                            .padding(10)
-                            .background(Color.project(group.root).opacity(hovering ? 0.2 : 0.12),
-                                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .help("Der Reihe nach vorlesen, die älteste zuerst")
-                    }
-                    ForEach(unheard) { entry in HistoryRow(entry: entry, showProject: false) }
-                    Button("Alle als angehört markieren") { history.markAllHeard(root: group.root) }
-                        .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(.white.opacity(0.4))
-                        .padding(.leading, 8).padding(.top, 2)
-                }
-            }
-            if !group.sessions.isEmpty {
-                VStack(alignment: .leading, spacing: 2) {
-                    SectionLabel(text: "Sessions").padding(.bottom, 2)
-                    ForEach(group.sessions) { session in
-                        Hover { hovering in
-                            Button { Orca.reveal(session) } label: {
-                                HStack(spacing: 10) {
-                                    dot(session.state)
-                                    Text(session.title ?? session.project).font(.system(size: 13)).lineLimit(1)
-                                    Spacer(minLength: 4)
-                                    if session.state == .waiting {
-                                        Text("wartet").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.waiting)
-                                    }
-                                    Image(systemName: "arrow.up.forward").font(.system(size: 10)).foregroundStyle(.white.opacity(0.3))
-                                }
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 6)
-                                .background(hovering ? Color.surface : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .help("Zur Session")
-                        }
-                    }
-                }
-            }
-            if !group.items.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    SectionLabel(text: "Offen", trailing: group.items.count == 1 ? "1" : "\(group.items.count)")
-                    ForEach(Self.bySession(group.items), id: \.key) { part in
-                        ItemsPanel(ids: part.items.map(\.id), session: part.session, root: group.root)
-                    }
-                }
-            }
-            let pages = briefing.recent.filter { $0.root == group.root }
-            if !pages.isEmpty {
-                VStack(alignment: .leading, spacing: 2) {
-                    SectionLabel(text: "Briefings", trailing: "\(pages.count)").padding(.bottom, 2)
-                    ForEach(pages.prefix(allHistory ? 100 : 4)) { item in BriefingRow(item: item, showProject: false) }
-                }
-            }
-            let heard = history.heard(root: group.root)
-            if !heard.isEmpty {
-                VStack(alignment: .leading, spacing: 2) {
-                    SectionLabel(text: "Verlauf", trailing: "\(heard.count)").padding(.bottom, 2)
-                    ForEach(heard.prefix(allHistory ? 200 : 6)) { entry in HistoryRow(entry: entry, showProject: false) }
-                    if heard.count > 6 && !allHistory {
-                        Button("Alle \(heard.count) zeigen") { allHistory = true }
-                            .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(.white.opacity(0.45))
-                            .padding(.leading, 8).padding(.top, 2)
-                    }
-                }
-            }
-        }
-    }
+// MARK: - Menu
 
-    /// The last summaries from all projects, to hear again.
-    private var recentHistory: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack {
-                SectionLabel(text: "Zuletzt gesagt")
-                Spacer()
-                Button("Alle") { selected = Self.historyKey }
-                    .buttonStyle(.plain).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.5))
-            }
-            .padding(.bottom, 2)
-            ForEach(history.recent.prefix(4)) { entry in HistoryRow(entry: entry, showProject: true) }
-        }
-    }
+/// The island when you point at it: only what matters. Hear what's new, see which
+/// project wants you; everything else is one click away in the big island.
+struct MenuView: View {
+    @ObservedObject private var settings = Settings.shared
+    @ObservedObject private var agents = Agents.shared
+    @ObservedObject private var items = Items.shared
+    @ObservedObject private var setup = Setup.shared
+    @ObservedObject private var briefing = Briefing.shared
+    @ObservedObject private var reader = Reader.shared
+    @ObservedObject private var projects = Projects.shared
+    @ObservedObject private var history = History.shared
+    private let shown = 6
 
-    /// Everything Yap was told, newest first, by day.
-    private var historyList: some View {
+    var body: some View {
+        let groups = ProjectGroup.all
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Button { selected = nil } label: {
-                    Image(systemName: "chevron.left").font(.system(size: 12, weight: .semibold))
-                }
-                .buttonStyle(QuietButtonStyle())
-                .help("Zurück")
-                Text("Verlauf").font(.system(size: 14, weight: .semibold))
-                Spacer()
-            }
-            ForEach(Self.byDay(Array(history.recent.prefix(150))), id: \.day) { part in
-                VStack(alignment: .leading, spacing: 2) {
-                    SectionLabel(text: part.day).padding(.bottom, 2)
-                    ForEach(part.entries) { entry in HistoryRow(entry: entry, showProject: true) }
+            if !setup.connected { connectBanner }
+            if setup.yappyInstructions { yappyBanner }
+            nowRow
+            if groups.isEmpty && setup.connected {
+                Text("Gerade ist nichts offen.")
+                    .font(.system(size: 12)).foregroundStyle(.white.opacity(0.45))
+                    .padding(.horizontal, 8)
+            } else {
+                VStack(spacing: 1) {
+                    ForEach(groups.prefix(shown)) { group in row(group) }
                 }
             }
-        }
-    }
-
-    private static func byDay(_ entries: [History.Entry]) -> [(day: String, entries: [History.Entry])] {
-        let calendar = Calendar.current
-        var order: [String] = []
-        var groups: [String: [History.Entry]] = [:]
-        for entry in entries {
-            let day = calendar.isDateInToday(entry.date) ? "Heute"
-                : calendar.isDateInYesterday(entry.date) ? "Gestern"
-                : entry.date.formatted(.dateTime.weekday(.wide).day().month(.wide))
-            if groups[day] == nil { order.append(day) }
-            groups[day, default: []].append(entry)
-        }
-        return order.map { ($0, groups[$0]!) }
-    }
-
-    /// The last briefings, to open and play again.
-    private var briefings: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                SectionLabel(text: "Briefings")
-                Spacer()
-                if briefing.recent.count > 3 {
-                    Button("Alle \(briefing.recent.count)") { selected = Self.briefingsKey }
-                        .buttonStyle(.plain).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.5))
+            Hover { hovering in
+                Button { Island.shared.open(.new) } label: {
+                    HStack(spacing: 5) {
+                        Text(groups.count > shown ? "Alles öffnen · \(groups.count - shown) weitere" : "Alles öffnen")
+                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+                    }
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.white.opacity(hovering ? 0.85 : 0.45))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
                 }
-            }
-            .padding(.bottom, 2)
-            ForEach(briefing.recent.prefix(3)) { item in BriefingRow(item: item) }
-        }
-    }
-
-    /// Every briefing Yap keeps (in ~/Documents/Yap Briefings), by day.
-    private var briefingList: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Button { selected = nil } label: {
-                    Image(systemName: "chevron.left").font(.system(size: 12, weight: .semibold))
-                }
-                .buttonStyle(QuietButtonStyle())
-                .help("Zurück")
-                Text("Briefings").font(.system(size: 14, weight: .semibold))
-                Spacer()
-                Button { NSWorkspace.shared.open(BriefingExport.folder) } label: {
-                    HStack(spacing: 4) { Image(systemName: "folder"); Text("Ordner") }
-                }
-                .buttonStyle(.plain).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.5))
-                .help("~/Dokumente/Yap Briefings im Finder öffnen")
-            }
-            ForEach(Self.briefingsByDay(briefing.recent), id: \.day) { part in
-                VStack(alignment: .leading, spacing: 2) {
-                    SectionLabel(text: part.day).padding(.bottom, 2)
-                    ForEach(part.items) { item in BriefingRow(item: item) }
-                }
+                .buttonStyle(.plain)
+                .help("Yap gross öffnen: Neues, Offenes, Briefings, Projekte")
             }
         }
-    }
-
-    private static func briefingsByDay(_ items: [Briefing.Recent]) -> [(day: String, items: [Briefing.Recent])] {
-        let calendar = Calendar.current
-        var order: [String] = []
-        var groups: [String: [Briefing.Recent]] = [:]
-        for item in items {
-            let day = calendar.isDateInToday(item.date) ? "Heute"
-                : calendar.isDateInYesterday(item.date) ? "Gestern"
-                : item.date.formatted(.dateTime.weekday(.wide).day().month(.wide))
-            if groups[day] == nil { order.append(day) }
-            groups[day, default: []].append(item)
+        .padding(.horizontal, 12)
+        .padding(.top, 6)
+        .padding(.bottom, 10)
+        .frame(width: Island.menuWidth)
+        .onAppear {
+            items.reload()
+            setup.refresh()
         }
-        return order.map { ($0, groups[$0]!) }
     }
 
-    private func dot(_ state: Session.State) -> some View {
-        Circle()
-            .fill(state == .waiting ? Color.waiting : state == .working ? Color.accent : Color.white.opacity(0.25))
-            .frame(width: 7, height: 7)
-    }
-
-    private static func bySession(_ items: [OpenItem]) -> [(key: String, session: Session?, items: [OpenItem])] {
-        var order: [String] = []
-        var groups: [String: [OpenItem]] = [:]
-        for item in items {
-            let key = item.sessionID ?? item.root
-            if groups[key] == nil { order.append(key) }
-            groups[key, default: []].append(item)
+    /// Top: what is playing (folded away), else everything new in one click.
+    @ViewBuilder private var nowRow: some View {
+        let unheard = history.entries.filter { !$0.heard }.count
+        if let current = reader.current, reader.isActive || reader.isPaused {
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    PlayRow(symbol: reader.isPaused ? "play.fill" : "pause.fill",
+                            title: current.projectName ?? "Yap", subtitle: reader.isPaused ? "pausiert" : "spricht") {
+                        reader.togglePause()
+                    }
+                    FocusToggle()
+                }
+                if settings.focusMode && !reader.chunkText.isEmpty {
+                    FocusReading(width: Island.menuWidth - 40, maxSize: 30)
+                }
+            }
+        } else if unheard > 0 {
+            PlayRow(symbol: "play.fill", title: unheard == 1 ? "1 neue Meldung" : "\(unheard) neue Meldungen",
+                    subtitle: "alle anhören") { reader.hearAllUnheard() }
         }
-        return order.map { key in (key, Agents.shared.sessions[key], groups[key]!) }
+    }
+
+    private func row(_ group: ProjectGroup) -> some View {
+        Hover { hovering in
+            HStack(spacing: 10) {
+                ProjectIcon(root: group.root, bot: group.bot, size: 20)
+                Text(group.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                if group.isWaiting {
+                    Circle().fill(Color.waiting).frame(width: 6, height: 6).help("Wartet auf dich")
+                }
+                Spacer(minLength: 6)
+                if group.unheard > 0 {
+                    Button { reader.hearUnheard(root: group.root) } label: {
+                        CountPill(symbol: "play.fill", count: group.unheard, color: .accent)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Jetzt anhören")
+                }
+                if group.decisions > 0 {
+                    Button { Island.shared.open(.project(group.root)) } label: {
+                        CountPill(symbol: "questionmark", count: group.decisions, color: .waiting)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Offene Fragen")
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(hovering ? Color.surface : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .contentShape(Rectangle())
+            .onTapGesture { Island.shared.open(.project(group.root)) }
+            .help("Öffnen")
+        }
     }
 
     private var connectBanner: some View {
@@ -836,43 +669,34 @@ struct MenuView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
+}
 
-    private var footer: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Divider().overlay(Color.white.opacity(0.08))
-            HStack(spacing: 6) {
-                Text("Mitlesen").font(.system(size: 11)).foregroundStyle(.white.opacity(0.45)).padding(.trailing, 2)
-                ForEach(LiveMode.allCases) { mode in
-                    Button { settings.live = mode } label: {
-                        Text(mode.title)
-                            .font(.system(size: 11, weight: settings.live == mode ? .semibold : .regular))
-                            .padding(.horizontal, 9).padding(.vertical, 4)
-                            .foregroundStyle(settings.live == mode ? Color.black : .white.opacity(0.7))
-                            .background(settings.live == mode ? Color.accent : Color.surface, in: Capsule())
+/// A wide play button with a line of what it plays.
+struct PlayRow: View {
+    let symbol: String
+    let title: String
+    var subtitle: String?
+    let action: () -> Void
+
+    var body: some View {
+        Hover { hovering in
+            Button(action: action) {
+                HStack(spacing: 10) {
+                    Image(systemName: symbol).font(.system(size: 11, weight: .bold)).foregroundStyle(.black)
+                        .frame(width: 28, height: 28).background(Color.accent, in: Circle())
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                        if let subtitle {
+                            Text(subtitle).font(.system(size: 11)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .help(mode.detail)
+                    Spacer(minLength: 0)
                 }
-                Spacer()
+                .padding(8)
+                .background(hovering ? Color.surfaceHover : Color.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .contentShape(Rectangle())
             }
-            HStack(spacing: 12) {
-                Button { Island.shared.menuOpen = false; AppDelegate.readSelection() } label: {
-                    HStack(spacing: 6) { Text("Markierung vorlesen"); KeyCaps("⌥", "⇧", "R") }
-                }
-                .buttonStyle(.plain)
-                Spacer()
-                Button { settings.announce.toggle() } label: {
-                    Image(systemName: settings.announce ? "speaker.wave.2.fill" : "speaker.slash.fill")
-                }
-                .buttonStyle(.plain)
-                .help(settings.announce ? "Ansagen stummschalten" : "Ansagen wieder einschalten")
-                Button { SettingsWindow.shared.show() } label: { Image(systemName: "gearshape") }
-                    .buttonStyle(.plain).help("Einstellungen")
-                Button { NSApp.terminate(nil) } label: { Image(systemName: "power") }
-                    .buttonStyle(.plain).help("Yap beenden")
-            }
-            .font(.system(size: 12))
-            .foregroundStyle(.white.opacity(0.6))
+            .buttonStyle(.plain)
         }
     }
 }
@@ -914,39 +738,37 @@ struct HistoryRow: View {
                         if showProject {
                             ProjectIcon(root: entry.root, bot: Bot.at(entry.cwd), size: 18)
                         } else {
-                            Image(systemName: playing ? "waveform" : hovering ? "play.fill" : entry.heard ? "text.bubble" : "circle.fill")
-                                .font(.system(size: entry.heard || playing || hovering ? 11 : 7))
-                                .foregroundStyle(entry.heard && !playing ? Color.white.opacity(0.35) : Color.project(entry.root))
+                            Image(systemName: playing ? "waveform" : hovering ? "play.fill" : "circle.fill")
+                                .font(.system(size: playing || hovering ? 10 : 6))
+                                .foregroundStyle(entry.heard && !playing && !hovering ? Color.white.opacity(0.2) : Color.accent)
                                 .frame(width: 18, height: 18)
                         }
                     }
                     VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            if showProject {
+                        if showProject {
+                            HStack(spacing: 6) {
                                 Text(History.shared.name(entry)).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                                if !entry.heard { Circle().fill(Color.project(entry.root)).frame(width: 6, height: 6) }
-                            } else if let title = entry.title {
-                                Text(title).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                                if !entry.heard { Circle().fill(Color.accent).frame(width: 5, height: 5) }
                             }
-                            Spacer(minLength: 4)
-                            Text(entry.date.formatted(Calendar.current.isDateInToday(entry.date)
-                                                      ? .dateTime.hour().minute()
-                                                      : .dateTime.day().month(.abbreviated).hour().minute()))
-                                .font(.system(size: 11).monospacedDigit()).foregroundStyle(.white.opacity(0.4))
                         }
-                        Text(entry.text).font(.system(size: 12))
-                            .foregroundStyle(.white.opacity(entry.heard ? 0.5 : 0.75)).lineLimit(2)
+                        Text(entry.text).font(.system(size: 13)).lineSpacing(2)
+                            .foregroundStyle(.white.opacity(entry.heard ? 0.5 : 0.85)).lineLimit(2)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    Text(entry.date.formatted(Calendar.current.isDateInToday(entry.date)
+                                              ? .dateTime.hour().minute() : .dateTime.day().month(.abbreviated)))
+                        .font(.system(size: 11).monospacedDigit()).foregroundStyle(.white.opacity(0.35))
+                        .frame(minWidth: 44, alignment: .trailing)
+                        .padding(.top, showProject ? 0 : 2)
                 }
                 .padding(.horizontal, 8)
-                .padding(.vertical, 6)
-                .background(playing ? Color.project(entry.root).opacity(0.14) : hovering ? Color.surface : .clear,
+                .padding(.vertical, 8)
+                .background(playing ? Color.accent.opacity(0.1) : hovering ? Color.surface : .clear,
                             in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(entry.heard ? "Nochmals anhören" : "Anhören")
+            .help((entry.title.map { $0 + "\n" } ?? "") + (entry.heard ? "Nochmals anhören" : "Anhören"))
             .contextMenu {
                 Button("Anhören") { reader.hear(entry: entry) }
                 Button("Text kopieren") {
@@ -959,10 +781,12 @@ struct HistoryRow: View {
     }
 }
 
-/// A briefing in the menu: click to open it, ready to play.
+/// A briefing in a list: click to open it, ready to play.
 struct BriefingRow: View {
     let item: Briefing.Recent
     var showProject = true
+    @ObservedObject private var briefing = Briefing.shared
+    private var selected: Bool { briefing.url?.path == item.path && Island.shared.page == .briefings }
 
     var body: some View {
         Hover { hovering in
@@ -983,7 +807,8 @@ struct BriefingRow: View {
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 6)
-                .background(hovering ? Color.surface : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .background(selected ? Color.surfaceHover : hovering ? Color.surface : .clear,
+                            in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

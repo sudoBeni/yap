@@ -9,13 +9,22 @@ import SwiftUI
 ///   waiting for you and open items on the right. Pointing at it opens the menu.
 /// - While reading it opens under the notch with the text, the open items
 ///   and a line for your answers; a click on the strip beside the notch folds it.
+/// - Opened all the way ("gross") it grows over most of the screen: everything
+///   new, the open items, the briefings and the projects, with the player below.
+///   It stays until esc, ✕ or a click on the strip.
 ///
 /// Without a notch (an external display) it hangs from the menu bar the same way.
 @MainActor
 final class Island: ObservableObject {
     static let shared = Island()
     static let readingWidth: CGFloat = 520
-    static let menuWidth: CGFloat = 400
+    static let menuWidth: CGFloat = 340
+
+    /// What the big island shows.
+    enum Page: Hashable {
+        case new, open, briefings, history
+        case project(String)
+    }
 
     @Published private(set) var shown = false
     @Published private(set) var reading = false
@@ -24,6 +33,11 @@ final class Island: ObservableObject {
     @Published var menuOpen = false { didSet { if !menuOpen { endKeyboardOpen() } } }
     /// Size of the notch (or the stand-in for one).
     @Published private(set) var notch = CGSize(width: 190, height: 32)
+    /// The big island is open, on this page.
+    @Published private(set) var page: Page?
+    /// Size of the big island on this screen.
+    @Published private(set) var bigSize = CGSize(width: 1200, height: 760)
+    var isBig: Bool { page != nil }
 
     private var panel: NSPanel?
     private var islandSize: CGSize = .zero
@@ -33,6 +47,7 @@ final class Island: ObservableObject {
     private var escapeKey: UInt32?
     private var clickMonitor: Any?
     private var subscriptions: Set<AnyCancellable> = []
+    private var bigKeys: Any?
 
     /// The built-in display with its notch, else the main screen.
     static var screen: NSScreen? {
@@ -72,7 +87,36 @@ final class Island: ObservableObject {
     }
 
     /// The menu can open: nothing is being read, or the reading is folded away.
-    var menuAvailable: Bool { !reading || !expanded }
+    var menuAvailable: Bool { page == nil && (!reading || !expanded) }
+
+    // MARK: Big
+
+    /// Grows the island over most of the screen, on `page`.
+    func open(_ page: Page) {
+        hoverTimer?.invalidate()
+        hoverTimer = nil
+        menuOpen = false
+        self.page = page
+        panel?.ignoresMouseEvents = false
+        panel?.makeKey()
+        // esc closes it (while something is read, the reading's own esc does; see AppDelegate).
+        if bigKeys == nil {
+            bigKeys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard event.keyCode == UInt16(kVK_Escape), self?.isBig == true else { return event }
+                self?.closeBig()
+                return nil
+            }
+        }
+    }
+
+    /// Back to the notch. What is playing goes on.
+    func closeBig() {
+        page = nil
+        if let bigKeys { NSEvent.removeMonitor(bigKeys) }
+        bigKeys = nil
+        panel?.resignKey()
+        updateMouse()
+    }
 
     // MARK: Menu
 
@@ -84,6 +128,7 @@ final class Island: ObservableObject {
     /// ⌥Space: the menu opens as if pointed at, and stays until ⌥Space again,
     /// esc, a click elsewhere, or the pointer passes over it and leaves.
     func toggleMenuFromKeyboard() {
+        if isBig { return closeBig() }
         if menuOpen { return menuOpen = false }
         if reading && expanded { return toggleExpanded() }
         hoverTimer?.invalidate()
@@ -124,7 +169,9 @@ final class Island: ObservableObject {
         self.panel = panel
         // A fixed, roomy window, so the shape can animate inside it; outside
         // the shape the clicks go through (see updateMouse).
-        let size = CGSize(width: Self.readingWidth + 80, height: screen.frame.height * 0.85)
+        bigSize = CGSize(width: min(screen.frame.width * 0.86, 1500),
+                         height: min(screen.frame.height * 0.84, 1000) - notch.height)
+        let size = CGSize(width: max(Self.readingWidth + 80, bigSize.width + 60), height: screen.frame.height * 0.92)
         panel.setFrame(CGRect(x: screen.frame.midX - size.width / 2, y: screen.frame.maxY - size.height,
                               width: size.width, height: size.height), display: false)
         panel.orderFrontRegardless()
@@ -164,6 +211,7 @@ final class Island: ObservableObject {
         guard let panel else { return }
         let inside = containsPointer
         if panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
+        if isBig { return }
         hover(inside)
     }
 
@@ -228,6 +276,7 @@ private struct IslandView: View {
     @ObservedObject private var history = History.shared
     @ObservedObject private var agents = Agents.shared
     @ObservedObject private var items = Items.shared
+    @ObservedObject private var settings = Settings.shared
 
     private let spring = Animation.spring(response: 0.42, dampingFraction: 0.82)
 
@@ -235,7 +284,18 @@ private struct IslandView: View {
         VStack(spacing: 0) {
             if island.shown {
                 band
-                if showsReading {
+                if showsTicker {
+                    // Folded while reading, in focus mode: the spoken word runs along under the notch, small.
+                    FocusReading(width: island.notch.width + 2 * side - 24, maxSize: 12, compact: true)
+                        .padding(.bottom, 7)
+                        .contentShape(Rectangle())
+                        .onTapGesture { island.toggleExpanded() }
+                        .transition(.opacity)
+                }
+                if island.isBig {
+                    BigView()
+                        .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+                } else if showsReading {
                     ReadingView()
                         .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .top)))
                 } else if showsMenu {
@@ -259,16 +319,23 @@ private struct IslandView: View {
         .animation(spring, value: island.menuOpen)
         .animation(spring, value: island.reading)
         .animation(spring, value: island.shown)
+        .animation(spring, value: island.isBig)
         .environment(\.colorScheme, .dark)
         .tint(.accent)
     }
 
-    private var showsReading: Bool { island.reading && island.expanded }
+    private var showsTicker: Bool {
+        settings.focusMode && island.reading && !island.expanded && !island.isBig && !island.menuOpen
+            && reader.isActive && !reader.chunkText.isEmpty
+    }
+
+    private var showsReading: Bool { island.reading && island.expanded && !island.isBig }
     private var showsMenu: Bool { island.menuOpen && island.menuAvailable }
-    private var open: Bool { island.shown && (showsReading || showsMenu) }
+    private var open: Bool { island.shown && (showsReading || showsMenu || island.isBig) }
 
     private var width: CGFloat {
         guard island.shown else { return island.notch.width }
+        if island.isBig { return island.bigSize.width }
         if showsReading { return Island.readingWidth }
         if showsMenu { return Island.menuWidth }
         return island.notch.width + 2 * side
@@ -276,7 +343,7 @@ private struct IslandView: View {
 
     private var side: CGFloat { 44 }
     private var ear: CGFloat { open ? 14 : 6 }
-    private var radius: CGFloat { open ? 24 : 12 }
+    private var radius: CGFloat { island.isBig ? 30 : open ? 24 : 12 }
 
     /// The strip beside the notch: the mark left, what's going on right.
     private var band: some View {
@@ -297,11 +364,13 @@ private struct IslandView: View {
         .padding(.horizontal, 10)
         .frame(height: island.notch.height)
         .contentShape(Rectangle())
-        .onTapGesture { island.reading ? island.toggleExpanded() : island.toggleMenu() }
+        .onTapGesture {
+            if island.isBig { island.closeBig() } else if island.reading { island.toggleExpanded() } else { island.toggleMenu() }
+        }
     }
 
     @ViewBuilder private var status: some View {
-        if island.reading && island.expanded {
+        if island.isBig || (island.reading && island.expanded) {
             Image(systemName: "chevron.compact.up").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white.opacity(0.4))
         } else if reader.isLoading {
             ProgressView().controlSize(.mini)
@@ -333,7 +402,7 @@ private struct IslandView: View {
 }
 
 /// A slowly breathing dot: some session is working.
-private struct WorkingDot: View {
+struct WorkingDot: View {
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 20)) { context in
             let t = context.date.timeIntervalSinceReferenceDate

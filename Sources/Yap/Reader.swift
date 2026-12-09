@@ -181,6 +181,24 @@ final class Reader: ObservableObject {
         play(readings)
     }
 
+    /// Everything not heard yet, from all projects: one project after the other, the one waiting longest first.
+    func hearAllUnheard() {
+        let roots = History.shared.entries.filter { !$0.heard }.map(\.root)
+        var seen = Set<String>()
+        var readings: [Reading] = []
+        for root in roots where seen.insert(root).inserted {
+            let live = inbox.filter { $0.session?.root == root }
+            inbox.removeAll { $0.session?.root == root }
+            for entry in History.shared.unheard(root: root) {
+                readings.append(live.first { $0.historyID == entry.id } ?? reading(entry))
+            }
+            readings += live.filter { $0.historyID == nil }
+        }
+        let rest = inbox
+        inbox.removeAll()
+        play(readings + rest)
+    }
+
     /// One summary from the history, heard again.
     func hear(entry: History.Entry) {
         let live = inbox.first { $0.historyID == entry.id }

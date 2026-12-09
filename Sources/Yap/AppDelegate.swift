@@ -86,7 +86,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             (kVK_DownArrow, mods, { [reader] in reader.changeSpeed(by: -0.1) }),
             (kVK_LeftArrow, mods, { [reader] in reader.previousSentence() }),
             (kVK_RightArrow, mods, { [reader] in reader.nextSentence() }),
-            (kVK_Escape, 0, { [reader] in reader.stop() }),
+            (kVK_ANSI_F, mods, { Settings.shared.focusMode.toggle() }),
+            // With the big island open, esc closes it and the reading goes on.
+            (kVK_Escape, 0, { [reader] in if Island.shared.isBig { Island.shared.closeBig() } else { reader.stop() } }),
         ]
         readingKeys = bindings.compactMap { HotKeys.shared.register($0.0, $0.1, $0.2) }
     }

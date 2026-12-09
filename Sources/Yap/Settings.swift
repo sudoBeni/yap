@@ -51,6 +51,8 @@ final class Settings: ObservableObject {
     @Published var waitSound: Bool { didSet { defaults.set(waitSound, forKey: "waitSound") } }
     /// After a reading, go on with the other projects' waiting summaries by themselves (else they wait for a click).
     @Published var continueProjects: Bool { didSet { defaults.set(continueProjects, forKey: "continueProjects") } }
+    /// Show the text one word at a time at a fixed spot, instead of the paragraph.
+    @Published var focusMode: Bool { didSet { defaults.set(focusMode, forKey: "focusMode") } }
     @Published var appleVoiceDE: String { didSet { defaults.set(appleVoiceDE, forKey: "appleVoiceDE") } }
     @Published var appleVoiceEN: String { didSet { defaults.set(appleVoiceEN, forKey: "appleVoiceEN") } }
     /// English text in Kokoro's offline voice instead of the Apple one.
@@ -79,6 +81,7 @@ final class Settings: ObservableObject {
         live = LiveMode(rawValue: defaults.string(forKey: "live") ?? "") ?? .off
         waitSound = defaults.object(forKey: "waitSound") as? Bool ?? true
         continueProjects = defaults.object(forKey: "continueProjects") as? Bool ?? false
+        focusMode = defaults.bool(forKey: "focusMode")
         appleVoiceDE = defaults.string(forKey: "appleVoiceDE") ?? ""
         appleVoiceEN = defaults.string(forKey: "appleVoiceEN") ?? ""
         kokoro = defaults.object(forKey: "kokoro") as? Bool ?? true

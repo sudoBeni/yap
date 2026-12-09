@@ -54,9 +54,14 @@ enum Snapshot {
         ])
         render(ReadingView(), width: Island.readingWidth, to: folder + "/reading.png")
         render(MenuView(), width: Island.menuWidth, to: folder + "/menu.png")
-        render(MenuView(selected: "/x/yap"), width: Island.menuWidth, to: folder + "/menu-project.png")
-        render(MenuView(selected: MenuView.historyKey), width: Island.menuWidth, to: folder + "/menu-history.png")
-        render(MenuView(selected: MenuView.briefingsKey), width: Island.menuWidth, to: folder + "/menu-briefings.png")
+        render(FocusWordView(text: text, word: ns.range(of: "gruppiert"), sentence: ns.range(of: "Ich habe die Liste nach Datum gruppiert und leere Runden vorerst grau gelassen."),
+                             width: Island.menuWidth - 40, maxSize: 30).padding(20), width: Island.menuWidth, to: folder + "/focus.png")
+        let big: [(Island.Page, String)] = [(.new, "big-new"), (.open, "big-open"), (.project("/x/beerapp"), "big-project"),
+                                            (.history, "big-history"), (.briefings, "big-briefings")]
+        for (page, name) in big {
+            Island.shared.open(page)
+            render(BigView(), width: Island.shared.bigSize.width, to: folder + "/\(name).png")
+        }
         exit(0)
     }
 
