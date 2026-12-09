@@ -24,12 +24,12 @@ final class Items: ObservableObject {
             .sorted { ($0.items.last?.created ?? .distantPast) > ($1.items.last?.created ?? .distantPast) }
     }
 
-    func reload() { if !previewing { all = ItemFile.load() } }
+    func reload() { reloadKeepingDrafts() }
 
-    /// Reloads after a change from outside, keeping answers typed but not saved yet.
+    /// Reloads (after a change from outside, or when a view opens), keeping answers typed but not saved yet.
     func reloadKeepingDrafts() {
         guard !previewing else { return }
-        let drafts = Dictionary(all.compactMap { item in item.answer.map { (item.id, $0) } }, uniquingKeysWith: { a, _ in a })
+        let drafts = self.drafts
         all = ItemFile.load().map { item in
             var item = item
             if item.isOpen, item.answer == nil, let draft = drafts[item.id] { item.answer = draft }
@@ -44,8 +44,21 @@ final class Items: ObservableObject {
     }
     private(set) var previewing = false
 
+    /// Every write also saves the answers being typed, so ticking off or answering one item never
+    /// loses what you wrote for another.
     private func update(_ change: (inout [OpenItem]) -> Void) {
-        all = ItemFile.update(change)
+        let drafts = self.drafts
+        all = ItemFile.update { items in
+            for i in items.indices where items[i].isOpen {
+                if let draft = drafts[items[i].id] { items[i].answer = draft }
+            }
+            change(&items)
+        }
+    }
+
+    /// Answers typed for open items, not saved yet.
+    private var drafts: [UUID: String] {
+        Dictionary(all.filter(\.isOpen).compactMap { item in item.answer.map { (item.id, $0) } }, uniquingKeysWith: { a, _ in a })
     }
 
     // MARK: From replies
@@ -144,7 +157,7 @@ final class Items: ObservableObject {
     /// Sends your answers and comment to the session. An Orca chat gets them
     /// right away (queued behind its turn if it is busy); any other session
     /// gets them with your next prompt there, and they're on the clipboard.
-    func send(_ ids: [UUID], key: String, session: Session?) {
+    func send(_ ids: [UUID], key: String, session: Session?, quiet: Bool = false) {
         let answers = answered(ids)
         let comment = comments[key]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !answers.isEmpty || !comment.isEmpty else { return }
@@ -169,6 +182,8 @@ final class Items: ObservableObject {
             if delivered {
                 markDelivered(answers.map(\.id.uuidString))
                 note(key, "An die Session geschickt")
+            } else if quiet {
+                note(key, "Kommt mit deinem nächsten Prompt in dieser Session mit")
             } else {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(text, forType: .string)
@@ -177,6 +192,31 @@ final class Items: ObservableObject {
                      ? "Kommt mit deinem nächsten Prompt mit"
                      : "In der Zwischenablage, Antworten kommen mit dem nächsten Prompt mit")
             }
+        }
+    }
+
+    /// Everything you answered or wrote, across all sessions: who gets what.
+    var pending: [(key: String, ids: [UUID], answers: Int, comment: Bool)] {
+        var order: [String] = []
+        var groups: [String: [UUID]] = [:]
+        for item in open {
+            let key = item.sessionID ?? item.root
+            if groups[key] == nil { order.append(key) }
+            groups[key, default: []].append(item.id)
+        }
+        return order.compactMap { key in
+            let ids = groups[key]!
+            let answers = answered(ids).count
+            let comment = !(comments[key]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "").isEmpty
+            return answers > 0 || comment ? (key, ids, answers, comment) : nil
+        }
+    }
+
+    /// Sends all answers at once, each to the session that asked. Orca chats get theirs now; other
+    /// sessions with your next prompt there (no clipboard: it would only hold the last one).
+    func sendAll() {
+        for part in pending where !sending.contains(part.key) {
+            send(part.ids, key: part.key, session: Agents.shared.sessions[part.key], quiet: true)
         }
     }
 

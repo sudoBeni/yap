@@ -30,6 +30,7 @@ struct BigView: View {
             }
             .frame(maxHeight: .infinity)
             .clipped()
+            SendAllBar()
             line
             PlayerBar().layoutPriority(1)
         }
@@ -132,6 +133,47 @@ private struct NavRow: View {
             }
             .buttonStyle(.plain)
         }
+    }
+}
+
+// MARK: - Send all
+
+/// When you answered things in several places: one button sends them all, each to its session.
+private struct SendAllBar: View {
+    @ObservedObject private var items = Items.shared
+
+    var body: some View {
+        let pending = items.pending
+        let answers = pending.reduce(0) { $0 + $1.answers }
+        if !pending.isEmpty {
+            HStack(spacing: 12) {
+                Image(systemName: "tray.and.arrow.up.fill").font(.system(size: 12)).foregroundStyle(Color.accent)
+                Text(summary(answers: answers, comments: pending.filter(\.comment).count, sessions: pending.count))
+                    .font(.system(size: 12, weight: .medium))
+                Spacer()
+                if pending.contains(where: { items.sending.contains($0.key) }) {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Button { items.sendAll() } label: {
+                        Label(pending.count == 1 ? "Senden" : "Alle senden", systemImage: "arrow.up")
+                    }
+                    .buttonStyle(QuietButtonStyle(prominent: true))
+                    .help("Jede Antwort geht an die Session, die gefragt hat. Orca-Chats bekommen sie sofort, andere mit deinem nächsten Prompt dort.")
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 9)
+            .background(Color.accent.opacity(0.07))
+            .overlay(alignment: .top) { Rectangle().fill(Color.accent.opacity(0.2)).frame(height: 1) }
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+
+    private func summary(answers: Int, comments: Int, sessions: Int) -> String {
+        var parts: [String] = []
+        if answers > 0 { parts.append(answers == 1 ? "1 Antwort" : "\(answers) Antworten") }
+        if comments > 0 { parts.append(comments == 1 ? "1 Notiz" : "\(comments) Notizen") }
+        return parts.joined(separator: " und ") + (sessions == 1 ? " für eine Session" : " für \(sessions) Sessions") + " bereit"
     }
 }
 

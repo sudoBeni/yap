@@ -58,6 +58,7 @@ enum Snapshot {
                              width: Island.menuWidth - 40, maxSize: 30).padding(20), width: Island.menuWidth, to: folder + "/focus.png")
         let big: [(Island.Page, String)] = [(.new, "big-new"), (.open, "big-open"), (.project("/x/beerapp"), "big-project"),
                                             (.history, "big-history"), (.briefings, "big-briefings")]
+        Items.shared.setAnswer(items[2].id, "5173")
         for (page, name) in big {
             Island.shared.open(page)
             render(BigView(), width: Island.shared.bigSize.width, to: folder + "/\(name).png")
