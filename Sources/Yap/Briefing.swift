@@ -60,6 +60,7 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
         }
         recent.sort { $0.date > $1.date }
         saveRecent()
+        collectStray()
         // The page shows whether Yap is speaking, paused or done.
         let reader = Reader.shared
         Publishers.CombineLatest3(reader.$isActive, reader.$isPaused, reader.$isLoading)
@@ -69,6 +70,52 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
                 self?.update(state: briefing && active ? (paused ? "paused" : loading ? "loading" : "speaking") : "idle")
             }
             .store(in: &subscriptions)
+    }
+
+    /// Where Orca keeps the pages its chats show.
+    static let chatScratch = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Application Support/orca/chat-scratch", isDirectory: true)
+
+    /// A Yap page (briefing or tour) a reply shows inline in its Orca chat, found by its file name.
+    static func visualPage(in reply: String) -> URL? {
+        guard let range = reply.range(of: #"::orca-visual\{[^}]*file="([^"]+)""#, options: .regularExpression) else { return nil }
+        let match = String(reply[range])
+        guard let name = match.range(of: #"(?<=file=")[^"]+"#, options: .regularExpression).map({ String(match[$0]) }) else { return nil }
+        let candidates = ((try? FileManager.default.contentsOfDirectory(at: chatScratch, includingPropertiesForKeys: nil)) ?? [])
+            .map { $0.appendingPathComponent(name) }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+        let newest = candidates.max {
+            (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate ?? .distantPast) ?? .distantPast
+                < (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate ?? .distantPast) ?? .distantPast
+        }
+        guard let newest, isYapPage(newest) else { return nil }
+        return newest
+    }
+
+    private static func isYapPage(_ url: URL) -> Bool {
+        (try? String(contentsOf: url, encoding: .utf8))?.contains("yapSteps") == true
+    }
+
+    /// Yap pages that never reached the archive (a bot's, or from before it): kept now.
+    private func collectStray() {
+        let fm = FileManager.default
+        let folders = ((try? fm.contentsOfDirectory(at: Self.chatScratch, includingPropertiesForKeys: nil)) ?? [])
+            + [Paths.support.appendingPathComponent("briefings")]
+        let archived = ((try? fm.contentsOfDirectory(at: BriefingExport.folder, includingPropertiesForKeys: nil)) ?? [])
+            .compactMap { try? String(contentsOf: $0, encoding: .utf8) }
+            .compactMap { html in html.range(of: #"(?<=<!-- yap-source: ).*(?= -->)"#, options: .regularExpression).map { String(html[$0]) } }
+        let known = Set(archived + recent.map(\.path))
+        for folder in folders {
+            for page in (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+            where page.pathExtension == "html" && !known.contains(page.path) && Self.isYapPage(page) {
+                let kept = BriefingExport.keep(page)
+                let date = (try? page.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date()
+                recent.removeAll { $0.path == kept.path }
+                recent.append(Recent(path: kept.path, title: Self.title(of: kept.path, fallback: page.deletingPathExtension().lastPathComponent), date: date))
+            }
+        }
+        recent.sort { $0.date > $1.date }
+        saveRecent()
     }
 
     /// A new briefing from a session: open it, ready to play.

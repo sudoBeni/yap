@@ -232,6 +232,8 @@ final class Agents: ObservableObject {
         // A bot: its whole reply is read, there's no Yap block to go by.
         if session.bot != nil {
             let (items, closed) = Reply.parse(text).map { Items.shared.take($0, from: session) } ?? ([], [])
+            // A bot shows its briefing only in its chat (::orca-visual): Yap opens and keeps it too.
+            if let page = Briefing.visualPage(in: text) { Briefing.shared.present(page, session: session) }
             let spoken = Bot.spoken(text)
             guard !spoken.isEmpty else { return }
             let entry = History.shared.record(spoken, session: session)
@@ -245,6 +247,9 @@ final class Agents: ObservableObject {
         // A briefing opens, ready to play when you are; the short summary is read as usual.
         if let brief = reply.brief, FileManager.default.fileExists(atPath: brief) {
             Briefing.shared.present(URL(fileURLWithPath: brief), session: session)
+        } else if let page = Briefing.visualPage(in: text) {
+            // The brief: line forgotten, but the page is in the chat.
+            Briefing.shared.present(page, session: session)
         }
         // Kept even when muted: it waits in the menu as unheard.
         let entry = reply.say.isEmpty ? nil : History.shared.record(reply.say, session: session)
