@@ -26,6 +26,17 @@ final class Items: ObservableObject {
 
     func reload() { if !previewing { all = ItemFile.load() } }
 
+    /// Reloads after a change from outside, keeping answers typed but not saved yet.
+    func reloadKeepingDrafts() {
+        guard !previewing else { return }
+        let drafts = Dictionary(all.compactMap { item in item.answer.map { (item.id, $0) } }, uniquingKeysWith: { a, _ in a })
+        all = ItemFile.load().map { item in
+            var item = item
+            if item.isOpen, item.answer == nil, let draft = drafts[item.id] { item.answer = draft }
+            return item
+        }
+    }
+
     /// Developer aid: items to show instead of the saved ones (see `Yap snapshot`).
     func preview(_ items: [OpenItem]) {
         all = items

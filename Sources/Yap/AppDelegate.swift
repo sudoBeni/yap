@@ -32,6 +32,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { Island.shared.toggleMenuFromKeyboard() }
         }
         if CommandLine.arguments.contains("--settings") { SettingsWindow.shared.show() }
+        // `Yap done / add / merge` changed the items: show it, keeping answers being typed.
+        DistributedNotificationCenter.default().addObserver(forName: ItemsCommand.changed, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { Items.shared.reloadKeepingDrafts() }
+        }
         // A second launch (see main.swift) exits and asks this one to show itself instead.
         DistributedNotificationCenter.default().addObserver(forName: .init("dev.slackers.yap.show"), object: nil, queue: .main) { note in
             let ask = note.object as? String

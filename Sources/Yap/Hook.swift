@@ -17,6 +17,8 @@ enum Hook {
         guard let payload = try? JSONSerialization.jsonObject(with: input) as? [String: Any],
               let name = payload["hook_event_name"] as? String else { exit(0) }
         let env = ProcessInfo.processInfo.environment
+        // A fork run by `Yap check`: not a session of yours, nothing to record or read aloud.
+        if env["YAP_CHECK"] != nil { exit(0) }
         let cwd = payload["cwd"] as? String ?? FileManager.default.currentDirectoryPath
         let root = Paths.root(of: cwd)
         let session = payload["session_id"] as? String

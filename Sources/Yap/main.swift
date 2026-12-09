@@ -5,6 +5,14 @@ import NaturalLanguage
 // Claude Code runs `Yap hook` at each event: hand it over and exit, before anything else starts.
 if CommandLine.arguments.dropFirst().first == "hook" { Hook.run() }
 
+// `Yap check`: asks a fork of each session with open items which of them are done (see Check.swift).
+if CommandLine.arguments.dropFirst().first == "check" { Check.run(Array(CommandLine.arguments.dropFirst(2))) }
+
+// `Yap list | done | add | merge`: open items by hand, for the yap-check skill (see ItemsCommand.swift).
+if let command = CommandLine.arguments.dropFirst().first, ["list", "done", "add", "merge"].contains(command) {
+    ItemsCommand.run(command, Array(CommandLine.arguments.dropFirst(2)))
+}
+
 // Developer aid: `Yap parse < reply.txt` prints what Yap reads from a reply.
 if CommandLine.arguments.dropFirst().first == "parse" {
     let text = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)

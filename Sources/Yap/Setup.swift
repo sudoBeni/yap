@@ -86,7 +86,7 @@ final class Setup: ObservableObject {
     // MARK: Skill
 
     /// Yap's skills (yap-briefing, yap-tour), shipped in the app, into Claude's skills folder (updated on each connect).
-    static let skills = ["yap-briefing", "yap-tour"]
+    static let skills = ["yap-briefing", "yap-tour", "yap-check"]
 
     static func installSkill() {
         let fm = FileManager.default
