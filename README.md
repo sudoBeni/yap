@@ -48,11 +48,13 @@ Claude Code ──hook──▶ Yap hook ──events.jsonl──▶ Yap.app ─
 
 | Keys | |
 |---|---|
-| point at the notch / ⌥Space | menu: sessions, open items, reading along |
+| point at the notch / ⌥Space | the small menu: everything new in one click, the projects (▶ new, ? asks) |
+| click a project / "Alles öffnen" | the big notch over most of the screen: Neu, Offen, Briefings, Verlauf, projects, player; esc closes it, playing goes on |
 | ⌥⇧R | read the marked text |
 | ⌥⇧Space | pause / resume, hear a finished summary again |
 | ⌥⇧← / ⌥⇧→ | previous / next sentence |
 | ⌥⇧↑ / ⌥⇧↓ | faster / slower |
+| ⌥⇧F | focus mode: the spoken word at a fixed spot |
 | esc | stop |
 
 Voices: Apple (offline, free; get a Premium voice under System Settings → Accessibility → Spoken Content) or an AI voice
@@ -88,16 +90,17 @@ Developer checks:
 | `Items.swift`, `ItemFile.swift` | open items: take, answer, send |
 | `Orca.swift` | `orca agent send / show` |
 | `Reader.swift` | reading aloud, queue, word timing |
-| `Island.swift`, `IslandViews.swift`, `Design.swift` | the notch window and its views |
+| `Island.swift`, `IslandViews.swift`, `BigView.swift`, `Focus.swift`, `Design.swift` | the notch window, its small and big views, focus mode |
+| `Check.swift`, `ItemsCommand.swift` | `Yap check` (forks find done items) and `Yap list / done / add / merge` (the yap-check skill) |
 | `Speech.swift`, `Chunker.swift`, `ScriptWriter.swift`, `ClipPlayer.swift` | voices, sentences, spoken form, playback |
 | `Selection.swift` | marked text and its on-screen highlight |
 | `Setup.swift`, `Settings.swift`, `SettingsWindow.swift` | hooks in Claude's settings, preferences |
 
 ## Briefings
 
-On "Yap, zeig mir …" the session builds a narrated page (the yap-briefing skill); Yap opens it in its own window and
+On "Yap, zeig mir …" the session builds a narrated page (the yap-briefing skill); Yap opens it in the big notch and
 reads it when you press play, the page following the voice. Every briefing is kept as one self-contained file in
-`~/Documents/Yap Briefings`. "Teilen …" in the window (or right-click in the menu) renders the sentences in Yap's voice
+`~/Documents/Yap Briefings`. "Teilen …" above the page (or right-click in the list) renders the sentences in Yap's voice
 and writes "<name> (mit Ton).html" beside it: one file with the audio inside that plays, voice and all, in any browser,
 to send to people without Yap.
 
