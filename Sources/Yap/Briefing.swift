@@ -15,8 +15,9 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
         var path: String
         var title: String
         var date: Date
-        /// The project it came from.
+        /// The project it came from: its name, and its repository (as the menu groups by it).
         var project: String?
+        var root: String?
         var id: String { path }
     }
 
@@ -46,7 +47,7 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
            let list = try? JSONDecoder().decode([Recent].self, from: data) {
             recent = list.filter { FileManager.default.fileExists(atPath: $0.path) }
             // Briefings from before the archive: keep them too, before their chat goes.
-            recent = recent.map { Recent(path: BriefingExport.keep(URL(fileURLWithPath: $0.path)).path, title: $0.title, date: $0.date, project: $0.project) }
+            recent = recent.map { Recent(path: BriefingExport.keep(URL(fileURLWithPath: $0.path)).path, title: $0.title, date: $0.date, project: $0.project, root: $0.root) }
         }
         // Named by what they are about (older entries were named by the chat), and every page in the
         // archive is listed, also ones the list had already let go.
@@ -61,6 +62,7 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
         recent.sort { $0.date > $1.date }
         saveRecent()
         collectStray()
+        findProjects()
         // The page shows whether Yap is speaking, paused or done.
         let reader = Reader.shared
         Publishers.CombineLatest3(reader.$isActive, reader.$isPaused, reader.$isLoading)
@@ -118,6 +120,37 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
         saveRecent()
     }
 
+    /// Briefings that don't know their project yet: the hook's events tell which session
+    /// showed or named the page.
+    private func findProjects() {
+        guard recent.contains(where: { $0.root == nil }),
+              let events = try? String(contentsOf: Paths.inbox, encoding: .utf8) else { return }
+        var sources: [String: String] = [:]  // archived path → original page
+        for item in recent where item.root == nil {
+            guard let html = try? String(contentsOfFile: item.path, encoding: .utf8),
+                  let range = html.range(of: #"(?<=<!-- yap-source: ).*(?= -->)"#, options: .regularExpression) else { continue }
+            sources[item.path] = String(html[range])
+        }
+        var roots: [String: String] = [:]    // original page → root
+        for line in events.split(separator: "\n") where line.contains("\"Stop\"") {
+            guard let data = line.data(using: .utf8),
+                  let event = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let message = event["last_assistant_message"] as? String, let root = event["root"] as? String else { continue }
+            for source in sources.values {
+                let name = (source as NSString).lastPathComponent
+                if message.contains(source) || message.contains("file=\"\(name)\"") { roots[source] = root }
+            }
+        }
+        var changed = false
+        for index in recent.indices where recent[index].root == nil {
+            guard let source = sources[recent[index].path], let root = roots[source] else { continue }
+            recent[index].root = root
+            recent[index].project = Bot.at(root)?.name ?? Projects.shared.look(root, fallbackName: (root as NSString).lastPathComponent).name
+            changed = true
+        }
+        if changed { saveRecent() }
+    }
+
     /// A new briefing from a session: open it, ready to play.
     func present(_ source: URL, session: Session) {
         self.session = session
@@ -126,7 +159,7 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
         let title = Self.title(of: url.path, fallback: session.title ?? session.project)
         let project = session.bot?.name ?? Projects.shared.look(session.root, fallbackName: session.project).name
         recent.removeAll { $0.path == url.path }
-        recent.insert(Recent(path: url.path, title: title, date: Date(), project: project), at: 0)
+        recent.insert(Recent(path: url.path, title: title, date: Date(), project: project, root: session.root), at: 0)
         recent = Array(recent.prefix(300))
         saveRecent()
         // One briefing at a time: a new one waits until the one playing is done (it's in the menu already).

@@ -494,7 +494,7 @@ struct MenuView: View {
         /// Summaries not heard to the end yet.
         var unheard = 0
         var id: String { root }
-        var bot: Bot? { sessions.first?.bot }
+        var bot: Bot? { sessions.first?.bot ?? Bot.at(root) }
         var name: String { bot?.name ?? Projects.shared.look(root).name }
         var isWaiting: Bool { sessions.contains { $0.state == .waiting } }
         var isWorking: Bool { sessions.contains { $0.state == .working } }
@@ -509,6 +509,11 @@ struct MenuView: View {
         for waiting in reader.waiting {
             let root = waiting.session?.root ?? waiting.id
             byRoot[root, default: ProjectGroup(root: root)].waiting = waiting
+        }
+        // A project that made a briefing lately stays in the list, so its briefings are a click away.
+        let lately = Date().addingTimeInterval(-3 * 24 * 3600)
+        for item in briefing.recent where item.date > lately {
+            if let root = item.root, byRoot[root] == nil { byRoot[root] = ProjectGroup(root: root) }
         }
         for root in history.unheardRoots {
             byRoot[root, default: ProjectGroup(root: root)].unheard = history.unheard(root: root).count
@@ -572,7 +577,9 @@ struct MenuView: View {
         if group.unheard > 0 { return group.unheard == 1 ? "1 Meldung nicht angehört" : "\(group.unheard) Meldungen nicht angehört" }
         if let working = group.sessions.first(where: { $0.state == .working }) { return "arbeitet" + (working.title.map { " · " + $0 } ?? "") }
         if let title = group.sessions.first?.title { return title }
-        return group.items.isEmpty ? "ruhig" : "offene Punkte"
+        if !group.items.isEmpty { return "offene Punkte" }
+        let pages = briefing.recent.filter { $0.root == group.root }.count
+        return pages == 1 ? "1 Briefing" : pages > 1 ? "\(pages) Briefings" : "ruhig"
     }
 
     private func badge(_ text: String, symbol: String, color: Color) -> some View {
@@ -658,6 +665,13 @@ struct MenuView: View {
                     ForEach(Self.bySession(group.items), id: \.key) { part in
                         ItemsPanel(ids: part.items.map(\.id), session: part.session, root: group.root)
                     }
+                }
+            }
+            let pages = briefing.recent.filter { $0.root == group.root }
+            if !pages.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    SectionLabel(text: "Briefings", trailing: "\(pages.count)").padding(.bottom, 2)
+                    ForEach(pages.prefix(allHistory ? 100 : 4)) { item in BriefingRow(item: item, showProject: false) }
                 }
             }
             let heard = history.heard(root: group.root)
@@ -948,6 +962,7 @@ struct HistoryRow: View {
 /// A briefing in the menu: click to open it, ready to play.
 struct BriefingRow: View {
     let item: Briefing.Recent
+    var showProject = true
 
     var body: some View {
         Hover { hovering in
@@ -957,7 +972,7 @@ struct BriefingRow: View {
                         .frame(height: 16)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(item.title).font(.system(size: 13)).lineLimit(2)
-                        if let project = item.project {
+                        if showProject, let project = item.project {
                             Text(project).font(.system(size: 11)).foregroundStyle(.white.opacity(0.4)).lineLimit(1)
                         }
                     }
