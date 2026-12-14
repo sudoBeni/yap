@@ -28,7 +28,8 @@ final class History: ObservableObject {
     private init() {
         if let data = try? Data(contentsOf: Self.file),
            let saved = try? JSONDecoder.history.decode([Entry].self, from: data) {
-            entries = saved
+            // A bot's "NO_REPLY" was kept before Yap knew to leave it out.
+            entries = saved.filter { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) != "NO_REPLY" }
         } else {
             entries = Self.backfill()
             save()

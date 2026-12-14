@@ -288,6 +288,7 @@ final class Agents: ObservableObject {
                 guard Settings.shared.announce, session.bot != nil || (mode != .off && self.followed == id) else { return }
                 switch update {
                 case .message(let text):
+                    if session.bot != nil, Bot.readable(text).isEmpty { break }
                     if StepFilter.isForYou(text, language: session.language) { Reader.shared.readAlong(text, session: session) }
                 case .thinking(let text): if mode == .thinking { Reader.shared.readAlong(text, session: session, thinking: true) }
                 case .activity, .interrupted: break

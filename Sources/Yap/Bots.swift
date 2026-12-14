@@ -80,6 +80,7 @@ struct Bot: Equatable, Identifiable {
         let rules: [(String, String)] = [
             (#"(?m)^::[a-z-]+\{.*\}\s*$"#, ""),            // ::orca-visual{…} and similar
             (#"!\[[^\]]*\]\([^)]*\)"#, ""),                // images
+            (#"(?m)^\s*NO_REPLY\s*$"#, ""),                 // a bot's "nothing to say"
         ]
         for (pattern, template) in rules {
             text = text.replacingOccurrences(of: pattern, with: template, options: .regularExpression)
