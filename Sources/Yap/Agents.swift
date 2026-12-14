@@ -238,7 +238,7 @@ final class Agents: ObservableObject {
             let (items, closed) = Reply.parse(text).map { Items.shared.take($0, from: session) } ?? ([], [])
             // A bot shows its briefing only in its chat (::orca-visual): Yap opens and keeps it too.
             if let page = Briefing.visualPage(in: text) { Briefing.shared.present(page, session: session) }
-            let spoken = Bot.spoken(text)
+            let spoken = Bot.readable(text)
             guard !spoken.isEmpty else { return }
             let entry = History.shared.record(spoken, session: session)
             guard Settings.shared.announce else { return }

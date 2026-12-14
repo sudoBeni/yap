@@ -5,6 +5,7 @@ import NaturalLanguage
 /// Developer aids, run from the command line; none of them starts the app.
 ///
 ///     Yap parse < reply.txt                           what Yap reads from a reply
+///     Yap speak < text.md                             the blocks Yap sees in a text, and what the voice says
 ///     Yap along <transcript.jsonl> [language]         what reading along would read
 ///     Yap snapshot <folder>                           the island's views as PNGs, with sample data
 ///     Yap brief-shot <page.html> <out.png> [step] [sentence]   a briefing page as Yap shows it
@@ -13,13 +14,16 @@ import NaturalLanguage
 ///     Yap projects <folder>…                          how Yap shows these projects (Orca's name, color, icon)
 ///     Yap kokoro <out-folder> [voice]                 loads Kokoro and times a few sentences
 enum Developer {
-    static let commands: Set<String> = ["parse", "along", "snapshot", "brief-shot", "share-brief", "bots", "projects", "kokoro"]
+    static let commands: Set<String> = ["parse", "speak", "along", "snapshot", "brief-shot", "share-brief", "bots", "projects", "kokoro"]
 
     static func run(_ command: String, _ arguments: [String]) -> Never {
         switch command {
         case "parse": parse()
+        case "speak": speak()
         case "along" where arguments.count >= 1: along(arguments)
-        case "snapshot" where arguments.count >= 1: MainActor.assumeIsolated { Snapshot.run(into: arguments[0]) }
+        case "snapshot" where arguments.count >= 1:
+            Keychain.offline = true
+            MainActor.assumeIsolated { Snapshot.run(into: arguments[0]) }
         case "brief-shot" where arguments.count >= 2:
             MainActor.assumeIsolated {
                 BriefShot.run(page: arguments[0], out: arguments[1], step: arguments.count > 2 ? Int(arguments[2]) : nil,
@@ -48,6 +52,27 @@ enum Developer {
         exit(0)
     }
 
+    private static func speak() -> Never {
+        let text = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
+        for block in Markup(text).blocks {
+            switch block.kind {
+            case .paragraph: print("[paragraph]")
+            case .heading(let level, _): print("[heading \(level)]")
+            case .quote: print("[quote]")
+            case .list(let items): print("[list, \(items.count) items]")
+            case .table(let header, let rows): print("[table, \(header == nil ? "no header" : "header"), \(rows.count) rows]")
+            case .code: print("[code]")
+            case .rule: print("[rule]")
+            }
+        }
+        print("plain: " + Markup.plain(text))
+        for (n, chunk) in Chunker.chunks(from: text).enumerated() {
+            print("--- chunk \(n)")
+            for sentence in chunk.sentences { print("  " + (chunk.text as NSString).substring(with: sentence.spoken)) }
+        }
+        exit(0)
+    }
+
     /// SKIP: a step text taken for the agent's note to itself, for a user writing in `language` (e.g. de).
     private static func along(_ arguments: [String]) -> Never {
         let language = arguments.count > 1 ? NLLanguage(arguments[1]) : nil
@@ -68,7 +93,7 @@ enum Developer {
             print("\(bot.name) · \(bot.folder) · avatar \(bot.avatar ?? "-") · image \(bot.image.map { "\(Int($0.size.width))x\(Int($0.size.height))" } ?? "none")")
         }
         if let reply, let text = try? String(contentsOfFile: reply, encoding: .utf8) {
-            print("---\n" + Bot.spoken(text))
+            print("---\n" + Bot.readable(text))
         }
         exit(0)
     }

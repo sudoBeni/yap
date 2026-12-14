@@ -54,6 +54,16 @@ enum Snapshot {
         ])
         render(ReadingView(), width: Island.readingWidth, to: folder + "/reading.png")
         render(MenuView(), width: Island.menuWidth, to: folder + "/menu.png")
+        let bot = "Damit sind **5 Formulare** bereit:\n\n| Rechnung | Betrag | Fällig |\n|---|---:|---|\n| SVRI 2627020 | 10'910.00 | 06.12. (überfällig) |\n| Swiss Volley 144483 | 6'750.00 | 17.12. |\n| ERIMA RCH26-011565 | 153.50 | |\n\nNoch offen:\n- **Telefon:** ein Pflichtfeld, deine Nummer reicht.\n- **IBAN:** steht im Spesenformular.\n\n```\nyap speak < reply.md\n```"
+        let table = bot as NSString
+        Reader.shared.preview(.init(kind: .summary, text: bot, session: session),
+                              sentence: table.range(of: "| Swiss Volley 144483 | 6'750.00 | 17.12. |"), word: NSRange(location: NSNotFound, length: 0),
+                              progress: 0.4)
+        render(ReadingView(), width: Island.readingWidth, to: folder + "/reading-table.png")
+        let wide = "| Tab | Absender | Beleg | Betrag | Status |\n|---|---|---|---|---|\n| 1 | Tanja Burri | Swiss Volley 144483 | 6750.00 | offen |\n| 2 | Sara Mattmann | ERIMA RCH26-011565 | 153.50 | bezahlt |"
+        Reader.shared.preview(.init(kind: .summary, text: wide, session: session),
+                              sentence: (wide as NSString).range(of: "| 2 | Sara"), word: NSRange(location: NSNotFound, length: 0), progress: 0.5)
+        render(ReadingView(), width: Island.readingWidth, to: folder + "/reading-wide.png")
         render(FocusWordView(text: text, word: ns.range(of: "gruppiert"), sentence: ns.range(of: "Ich habe die Liste nach Datum gruppiert und leere Runden vorerst grau gelassen."),
                              width: Island.menuWidth - 40, maxSize: 30).padding(20), width: Island.menuWidth, to: folder + "/focus.png")
         let big: [(Island.Page, String)] = [(.new, "big-new"), (.open, "big-open"), (.project("/x/beerapp"), "big-project"),
@@ -94,6 +104,13 @@ enum Snapshot {
         window.orderFrontRegardless()
         host.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        // Views that measure themselves (the reading preview) settle after the first pass.
+        let settled = host.fittingSize
+        if settled != size {
+            window.setContentSize(settled)
+            host.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        }
         guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
         host.cacheDisplay(in: host.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))

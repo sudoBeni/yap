@@ -24,15 +24,7 @@ enum Chunker {
     /// starts quickly; the rest are synthesized ahead while earlier ones play.
     static func chunks(from text: String, firstLimit: Int = 160, limit: Int = 420) -> [Chunk] {
         let source = text as NSString
-        var pieces: [(range: NSRange, spoken: String)] = []
-        for range in sentenceRanges(in: source) {
-            for part in split(range, in: source, limit: limit) {
-                let spoken = clean(source.substring(with: part))
-                if spoken.rangeOfCharacter(from: .alphanumerics) != nil {
-                    pieces.append((part, spoken))
-                }
-            }
-        }
+        let pieces = Spoken.pieces(of: text, limit: limit)
 
         var chunks: [Chunk] = []
         var group: [(range: NSRange, spoken: String)] = []
@@ -63,8 +55,10 @@ enum Chunker {
             let language = piece.spoken.count >= 20
                 ? NLLanguageRecognizer.dominantLanguage(for: piece.spoken)?.rawValue : nil
             if let last = group.last {
-                let gap = NSRange(location: NSMaxRange(last.range), length: piece.range.location - NSMaxRange(last.range))
-                let paragraph = source.substring(with: gap).contains("\n\n")
+                // Pieces of one table row share its range: no gap between them.
+                let end = NSMaxRange(last.range)
+                let paragraph = piece.range.location > end
+                    && source.substring(with: NSRange(location: end, length: piece.range.location - end)).contains("\n\n")
                 let switched = language != nil && groupLanguage != nil && language != groupLanguage
                 if length + piece.spoken.count > max || paragraph || switched { flush() }
             }
@@ -84,6 +78,8 @@ enum Chunker {
         var text = raw.replacingOccurrences(of: "\u{00AD}", with: "")
         text = cleanTerminal(text)
         text = replace(text, #"(\p{L})-[ \t]*\r?\n[ \t]*(\p{Ll})"#, "$1$2")
+        // 10'910.00: the apostrophe only groups the thousands.
+        text = replace(text, #"(?<=\d)['’](?=\d{3}\b)"#, "")
         text = replace(text, #"(?:https?://|www\.)[^\s)\]>]*[^\s)\]>.,;:!?]"#, "Link")
         text = replace(text, #"\b(?:doi:\s*)?10\.\d{4,}/[^\s)\]>]*[^\s)\]>.,;:!?]"#, "DOI")
         text = cleanAcademic(text)
@@ -146,19 +142,22 @@ enum Chunker {
     /// box drawing, prompt and bullet glyphs, Markdown emphasis and code marks.
     static func cleanTerminal(_ raw: String) -> String {
         var text = raw
-        // Tables: drop separator rows, read cells as a list, one row per sentence.
-        text = replace(text, #"(?m)^\s*\|?(\s*:?-{2,}:?\s*\|?)+\s*$"#, "")
-        text = replace(text, #"(?m)^[ \t]*\|[ \t]*(.*?)[ \t]*\|[ \t]*$"#, "$1.")
+        // Tables are read row by row before this (see `Speech`); a stray pipe is a pause.
         text = replace(text, #"\s*\|\s*"#, ", ")
+        // Images go, links keep their words.
+        text = replace(text, #"!\[[^\]]*\]\([^)]*\)"#, "")
+        text = replace(text, #"\[([^\]]+)\]\([^)]*\)"#, "$1")
         // Lines that stand alone (commands, headings, bold labels) get a pause.
         text = replace(text, #"(?m)^\s*[$%❯➜>]\s+(.+)$"#, "$1.")
         text = replace(text, #"(?m)^\s*#{1,6}\s+(.+)$"#, "$1.")
         text = replace(text, #"(?m)^\s*\*\*(.+?)\*\*:?\s*$"#, "$1.")
         // Box drawing, block elements, braille spinners, prompt and bullet glyphs.
-        text = replace(text, #"[\x{2500}-\x{259F}\x{2800}-\x{28FF}⏺⎿●○◦▪▸►▶❯➜›»✻✳✶✢·]+"#, " ")
+        // › and » only at a line's start: elsewhere they close a quote («so»).
+        text = replace(text, #"(?m)^\s*[›»]\s+"#, "")
+        text = replace(text, #"[\x{2500}-\x{259F}\x{2800}-\x{28FF}⏺⎿●○◦▪▸►▶❯➜✻✳✶✢·]+"#, " ")
         // Markdown emphasis, inline code and list bullets.
         text = replace(text, #"(\*\*|__|~~|`{1,3})"#, "")
-        text = replace(text, #"(?m)^\s*[-*+]\s+"#, "")
+        text = replace(text, #"(?m)^\s*[-*+•]\s+"#, "")
         text = replace(text, #"([.!?:;,])\."#, "$1")
         return text
     }
@@ -171,11 +170,11 @@ enum Chunker {
 
     private static let singleLineBreak = try! NSRegularExpression(pattern: "(?<!\n)\n(?!\n)")
 
-    /// Sentence ranges in the original text. Single line breaks (PDFs, OCR) are
+    /// Sentence ranges in a part of the original text. Single line breaks (PDFs, OCR) are
     /// treated as spaces so wrapped sentences stay whole; the replacements keep
     /// the length, so the ranges stay valid for the original text.
-    private static func sentenceRanges(in source: NSString) -> [NSRange] {
-        let flat = source.replacingOccurrences(of: "\r", with: " ")
+    static func sentenceRanges(in source: NSString, within block: NSRange) -> [NSRange] {
+        let flat = source.substring(with: block).replacingOccurrences(of: "\r", with: " ")
         let normalized = singleLineBreak.stringByReplacingMatches(
             in: flat, range: NSRange(location: 0, length: (flat as NSString).length), withTemplate: " ")
 
@@ -183,7 +182,8 @@ enum Chunker {
         tokenizer.string = normalized
         var ranges: [NSRange] = []
         tokenizer.enumerateTokens(in: normalized.startIndex..<normalized.endIndex) { range, _ in
-            let trimmed = trim(NSRange(range, in: normalized), in: source)
+            let local = NSRange(range, in: normalized)
+            let trimmed = trim(NSRange(location: block.location + local.location, length: local.length), in: source)
             if trimmed.length > 0 { ranges.append(trimmed) }
             return true
         }
@@ -191,7 +191,7 @@ enum Chunker {
     }
 
     /// Breaks overly long sentences (lists, run-ons) at a comma or space.
-    private static func split(_ range: NSRange, in source: NSString, limit: Int) -> [NSRange] {
+    static func split(_ range: NSRange, in source: NSString, limit: Int) -> [NSRange] {
         guard range.length > limit else { return [range] }
         let window = NSRange(location: range.location, length: limit)
         var cut = range.location + limit

@@ -72,18 +72,14 @@ struct Bot: Equatable, Identifiable {
 
     // MARK: What to say
 
-    /// A bot reply as it should be heard: without code blocks, inline visuals,
-    /// link targets and a Yap block; Markdown marks go in the chunker's cleanup.
-    static func spoken(_ reply: String) -> String {
+    /// A bot reply as Yap reads and keeps it: without the Yap block, inline visuals and images.
+    /// The rest stays Markdown: the voice reads tables and lists by their shape (`Spoken`),
+    /// skips code, and the preview shows them as they are meant.
+    static func readable(_ reply: String) -> String {
         var text = Reply.strip(reply)
         let rules: [(String, String)] = [
-            (#"(?s)```.*?```"#, ""),                       // code blocks
             (#"(?m)^::[a-z-]+\{.*\}\s*$"#, ""),            // ::orca-visual{…} and similar
             (#"!\[[^\]]*\]\([^)]*\)"#, ""),                // images
-            (#"\[([^\]]+)\]\([^)]*\)"#, "$1"),             // links: the text only
-            (#"https?://\S+"#, ""),                        // bare URLs
-            (#"(?m)^\s*\|?\s*:?-{3,}.*$"#, ""),            // table rules
-            (#"(?m)^#+\s*"#, ""),                          // heading marks
         ]
         for (pattern, template) in rules {
             text = text.replacingOccurrences(of: pattern, with: template, options: .regularExpression)

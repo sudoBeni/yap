@@ -38,6 +38,10 @@ Claude Code ──hook──▶ Yap hook ──events.jsonl──▶ Yap.app ─
   if the chat is busy). Yap only does that after confirming the chat is really this session: a `claude` started from
   inside a chat inherits the chat's id. Anywhere else the answers come with your next prompt in that session (the
   UserPromptSubmit hook adds them, with what you wrote beside them), and they're on the clipboard.
+- **Lists and tables keep their shape.** Bots and reading along bring Markdown. Yap reads it by its blocks: list items
+  each with a pause, a table row by row with each value under its column's name (more than eight rows: how many and on
+  what, the first three, the rest is in the preview), code not at all. Under the notch the text shows as it's meant,
+  tables as a grid (wider than four columns: a card per row), with the row or item being read lit up.
 - **Reading along.** Off, steps (what the agent writes between tool calls), or steps and thinking. Yap follows the
   transcript of the session you last prompted; a text counts as a step once something follows it, so the final reply
   is left to the summary. In an Orca chat you can step in from the island (`--now` steers the running turn).
@@ -94,6 +98,7 @@ Developer checks:
 | `Island.swift`, `IslandViews.swift`, `BigView.swift`, `Focus.swift`, `Design.swift` | the notch window, its small and big views, focus mode |
 | `Check.swift`, `ItemsCommand.swift` | `Yap check` (forks find done items) and `Yap list / done / add / merge` (the yap-check skill) |
 | `Speech.swift`, `Kokoro.swift`, `Chunker.swift`, `ScriptWriter.swift`, `ClipPlayer.swift` | voices, sentences, spoken form, playback |
+| `Markup.swift`, `Spoken.swift`, `MarkupView.swift` | Markdown in blocks, what the voice says for each, how the notch shows them |
 | `Briefing.swift`, `BriefingExport.swift` | briefing pages: open, play, keep, share with the voice inside |
 | `Selection.swift` | marked text and its on-screen highlight |
 | `Setup.swift`, `Settings.swift`, `SettingsWindow.swift` | hooks in Claude's settings, preferences |

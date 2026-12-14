@@ -67,7 +67,7 @@ struct ReadingView: View {
                 if Settings.shared.focusMode && reader.isActive {
                     FocusReading(width: Island.readingWidth - 36).frame(maxWidth: .infinity)
                 } else {
-                    Paragraph()
+                    ReadingPreview()
                 }
                 Controls()
             }
@@ -140,35 +140,6 @@ struct ReadingView: View {
         if session.bot != nil { return session.title.map { "Bot · \($0)" } ?? "Bot" }
         let name = Projects.shared.look(session.root, fallbackName: session.project).name
         return session.title.map { "\(name) · \($0)" } ?? name
-    }
-}
-
-/// The text as it is read: the spoken sentence bright, the word underlaid.
-private struct Paragraph: View {
-    @ObservedObject private var reader = Reader.shared
-
-    var body: some View {
-        Text(highlighted)
-            .font(.system(size: 15, weight: .regular))
-            .lineSpacing(4)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .opacity(isThinking ? 0.8 : 1)
-            .italic(isThinking)
-    }
-
-    private var isThinking: Bool { reader.current?.kind == .along(thinking: true) }
-
-    private var highlighted: AttributedString {
-        var text = AttributedString(reader.chunkText)
-        text.foregroundColor = .white.opacity(0.38)
-        if let range = reader.sentenceRange, let r = Range(range, in: text) {
-            text[r].foregroundColor = .white
-        }
-        if let range = reader.wordRange, let r = Range(range, in: text) {
-            text[r].backgroundColor = Color.accent.opacity(0.28)
-        }
-        return text
     }
 }
 
@@ -751,7 +722,7 @@ struct HistoryRow: View {
                                 if !entry.heard { Circle().fill(Color.accent).frame(width: 5, height: 5) }
                             }
                         }
-                        Text(entry.text).font(.system(size: 13)).lineSpacing(2)
+                        Text(Markup.plain(entry.text)).font(.system(size: 13)).lineSpacing(2)
                             .foregroundStyle(.white.opacity(entry.heard ? 0.5 : 0.85)).lineLimit(2)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }

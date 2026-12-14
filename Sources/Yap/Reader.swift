@@ -29,6 +29,8 @@ final class Reader: ObservableObject {
         var stepStarts: [Int]?
         /// "Aus <project>." is already in front of the text.
         var introduced = false
+        /// How long that is: the preview shows the text after it.
+        var introLength = 0
         /// A summary's entry in the history; read to the end, it counts as heard.
         var historyID: UUID?
 
@@ -54,6 +56,13 @@ final class Reader: ObservableObject {
     @Published private(set) var chunkText = ""
     @Published private(set) var wordRange: NSRange?
     @Published private(set) var sentenceRange: NSRange?
+    /// The reading's text in blocks (lists, tables …), for the preview.
+    @Published private(set) var markup: Markup?
+    /// Where the spoken sentence (a table row, a list item) and word sit in the reading's text.
+    @Published private(set) var sourceRange: NSRange?
+    @Published private(set) var sourceWord: NSRange?
+    /// The spoken sentence is the text as written, so a word maps one to one.
+    private var sourceMatches = false
     @Published private(set) var progress = 0.0
     @Published private(set) var message: String?
     /// The tempo, as the settings have it (the keys, the island and the settings window all change that).
@@ -254,12 +263,15 @@ final class Reader: ObservableObject {
             if project != lastProject, !reading.introduced, let session = reading.session {
                 let intro = session.bot.map { "\($0.name)." }
                     ?? "Aus \(Projects.shared.spokenName(session.root, fallbackName: session.project))."
-                reading.text = intro + " " + reading.text
+                // On its own line, so a table or list that opens the text stays one (and is read with it).
+                reading.text = intro + "\n" + reading.text
                 reading.introduced = true
+                reading.introLength = ((intro + "\n") as NSString).length
             }
             lastProject = project
         }
         current = reading
+        markup = Markup(reading.text, from: reading.introLength)
         let isSummary = reading.kind == .summary
         let engine = Settings.shared.makeEngine(rewrite: reading.kind == .selection, bot: reading.session?.bot?.name)
         let chunks = engine.isRemote
@@ -304,6 +316,8 @@ final class Reader: ObservableObject {
         isLoading = false
         wordRange = nil
         sentenceRange = nil
+        sourceRange = nil
+        sourceWord = nil
         progress = 0
         HighlightOverlay.shared.end()
     }
@@ -346,6 +360,8 @@ final class Reader: ObservableObject {
         isLoading = false
         wordRange = nil
         sentenceRange = nil
+        sourceRange = nil
+        sourceWord = nil
         sentenceIndex = -1
         progress = 1
         HighlightOverlay.shared.end()
@@ -397,9 +413,12 @@ final class Reader: ObservableObject {
     /// Developer aid: shows a reading mid-sentence without playing it (see `Yap snapshot`).
     func preview(_ reading: Reading, sentence: NSRange, word: NSRange, progress: Double) {
         current = reading
+        markup = Markup(reading.text, from: reading.introLength)
         chunkText = reading.text
         sentenceRange = sentence
         wordRange = word
+        sourceRange = sentence
+        sourceWord = word
         self.progress = progress
         isActive = true
     }
@@ -466,6 +485,7 @@ final class Reader: ObservableObject {
         index = i
         chunkText = chunks[i].text
         wordRange = nil
+        sourceWord = nil
         progress = Double(i) / Double(chunks.count)
         sentenceIndex = -1
         show(sentence: sentence)
@@ -543,8 +563,13 @@ final class Reader: ObservableObject {
         let fraction = clip.duration > 0 ? min(max(time / clip.duration, 0), 1) : 0
         progress = (Double(index) + fraction) / Double(max(chunks.count, 1))
         guard let mark = clip.marks.last(where: { $0.time <= time + 0.03 }) else { return }
-        if wordRange != mark.range { wordRange = mark.range }
         show(sentence: chunks[index].sentenceIndex(at: mark.range.location))
+        if wordRange != mark.range {
+            wordRange = mark.range
+            let s = chunks[index].sentences[max(sentenceIndex, 0)]
+            sourceWord = sourceMatches && NSLocationInRange(mark.range.location, s.spoken)
+                ? NSRange(location: s.source.location + mark.range.location - s.spoken.location, length: mark.range.length) : nil
+        }
     }
 
     private func show(sentence: Int) {
@@ -553,6 +578,13 @@ final class Reader: ObservableObject {
         sentenceIndex = sentence
         let s = chunks[index].sentences[sentence]
         sentenceRange = s.spoken
+        sourceRange = s.source
+        if let text = current?.text as NSString?, NSMaxRange(s.source) <= text.length,
+           NSMaxRange(s.spoken) <= (chunkText as NSString).length {
+            sourceMatches = text.substring(with: s.source) == (chunkText as NSString).substring(with: s.spoken)
+        } else {
+            sourceMatches = false
+        }
         if let starts = current?.stepStarts, let step = starts.lastIndex(where: { $0 <= s.source.location }) {
             // Which sentence of its step this is, so the page can point at what it is about.
             let end = step + 1 < starts.count ? starts[step + 1] : Int.max
@@ -567,6 +599,7 @@ final class Reader: ObservableObject {
         guard let player else { return }
         player.currentTime = startTime(ofSentence: sentence)
         wordRange = nil
+        sourceWord = nil
         show(sentence: sentence)
     }
 

@@ -161,7 +161,11 @@ final class Settings: ObservableObject {
 }
 
 enum Keychain {
+    /// Set by developer aids that only draw: a fresh debug build would make the keychain ask for access.
+    nonisolated(unsafe) static var offline = false
+
     static func get(_ account: String, service: String = "Yap") -> String {
+        if offline { return "" }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -176,6 +180,7 @@ enum Keychain {
     }
 
     static func set(_ value: String, for account: String) {
+        if offline { return }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: "Yap",
