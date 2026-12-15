@@ -52,18 +52,41 @@ enum Orca {
         }
     }
 
-    /// Brings a session to the front. In Orca: its workspace (Orca opens it with the
-    /// tab you last had there; the CLI can't pick a single chat tab yet).
+    /// Brings a session to the front, in Orca as close as its CLI allows:
+    /// - a bot's chat: exactly that chat (`bot chats open --focus`);
+    /// - an agent in a terminal: exactly that tab (`terminal switch`);
+    /// - any other chat: its workspace, which Orca opens on the tab you last had there
+    ///   (the CLI can't pick a chat tab, nor open a folder workspace that isn't a bot's).
     @MainActor
     static func reveal(_ session: Session) {
         guard let id = session.orca ?? session.orcaCandidate else { return activate(bundleID: session.app) }
         activate(bundleID: session.app ?? bundleID)
+        let bot = session.bot.map { ($0.folder as NSString).lastPathComponent }
         Task {
+            if let bot, await ok(["bot", "chats", "open", id, "--bot", bot, "--focus", "--json"]) { return }
             guard let json = await run(["agent", "show", "orca_session_id:" + id, "--json"]),
-                  let result = json["result"] as? [String: Any],
-                  let worktree = (result["places"] as? [[String: Any]])?.first?["worktreeId"] as? String else { return }
-            _ = await run(["worktree", "activate", "--worktree", "id:" + worktree, "--json"])
+                  let place = ((json["result"] as? [String: Any])?["places"] as? [[String: Any]])?.first else { return }
+            if place["kind"] as? String == "terminal", let pane = place["paneKey"] as? String,
+               let handle = await terminal(pane: pane),
+               await ok(["terminal", "switch", "--terminal", handle, "--json"]) { return }
+            if let worktree = place["worktreeId"] as? String, !worktree.hasPrefix("folder:") {
+                _ = await run(["worktree", "activate", "--worktree", "id:" + worktree, "--json"])
+            }
         }
+    }
+
+    /// The handle of the terminal in a pane ("tabId:leafId", as `agent show` gives it).
+    private static func terminal(pane: String) async -> String? {
+        let parts = pane.split(separator: ":").map(String.init)
+        guard parts.count == 2, let json = await run(["terminal", "list", "--json"]),
+              let result = json["result"] as? [String: Any],
+              let terminals = result["terminals"] as? [[String: Any]] else { return nil }
+        return terminals.first { $0["tabId"] as? String == parts[0] && $0["leafId"] as? String == parts[1] }?["handle"] as? String
+            ?? terminals.first { $0["tabId"] as? String == parts[0] }?["handle"] as? String
+    }
+
+    private static func ok(_ arguments: [String]) async -> Bool {
+        await run(arguments)?["ok"] as? Bool == true
     }
 
     /// Brings the app a session runs in to the front: Orca, a terminal, an editor.
