@@ -85,6 +85,7 @@ enum Hook {
         End every reply to the user with exactly one Yap block, as the very last thing:
 
         <yap>
+        title: <what this reply is about, three to six words>
         say: <spoken report>
         decide: <the question, under ten words> :: <the options with their trade-offs, and your recommendation>
         todo: <what the user has to do, under ten words> :: <more info: why, where, how>
@@ -100,6 +101,9 @@ enum Hook {
         decide: and todo: one line per decision the user has to make and per thing the user has to do; none when \
         nothing is open. Items already in the open list below stay open on their own: don't list them again. \
         The part after :: is shown on request, so make it enough to decide or act without scrolling back.
+
+        title: names the reply in Yap's list of what you told the user, in the user's language: the topic, not \
+        "Zusammenfassung" or "Fertig".
 
         brief: only with the yap-briefing or yap-tour skill, the absolute path of the page.
 

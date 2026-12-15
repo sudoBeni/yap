@@ -38,6 +38,8 @@ final class Island: ObservableObject {
     /// Size of the big island on this screen.
     @Published private(set) var bigSize = CGSize(width: 1200, height: 760)
     var isBig: Bool { page != nil }
+    /// On the open page: only this project's items.
+    @Published var openFilter: String?
 
     private var panel: NSPanel?
     private var islandSize: CGSize = .zero
@@ -97,6 +99,7 @@ final class Island: ObservableObject {
         hoverTimer = nil
         menuOpen = false
         self.page = page
+        openFilter = nil
         panel?.ignoresMouseEvents = false
         panel?.makeKey()
         // esc closes it (while something is read, the reading's own esc does; see AppDelegate).
@@ -107,6 +110,12 @@ final class Island: ObservableObject {
                 return nil
             }
         }
+    }
+
+    /// The open items, of one project (or all).
+    func openQuestions(_ root: String?) {
+        open(.open)
+        openFilter = root
     }
 
     /// Back to the notch. What is playing goes on.
@@ -348,18 +357,25 @@ private struct IslandView: View {
     /// The strip beside the notch: the mark left, what's going on right.
     private var band: some View {
         HStack(spacing: 0) {
-            Group {
-                // A bot speaking shows up with its own face.
-                if reader.isActive, let bot = reader.current?.session?.bot, bot.image != nil {
-                    BotAvatar(bot: bot, size: 20)
-                } else {
-                    YapMark(size: 15, speaking: reader.isActive && !reader.isPaused && !reader.isLoading,
-                            color: reader.isActive ? .accent : .white.opacity(0.85))
+            // Opened while reading: the controls sit here, beside the notch, not under the text.
+            if showsReading && ReadingView.hasControls {
+                NotchControls.Left()
+                Spacer(minLength: island.notch.width)
+                NotchControls.Right()
+            } else {
+                Group {
+                    // A bot speaking shows up with its own face.
+                    if reader.isActive, let bot = reader.current?.session?.bot, bot.image != nil {
+                        BotAvatar(bot: bot, size: 20)
+                    } else {
+                        YapMark(size: 15, speaking: reader.isActive && !reader.isPaused && !reader.isLoading,
+                                color: reader.isActive ? .accent : .white.opacity(0.85))
+                    }
                 }
+                .frame(width: 24)
+                Spacer(minLength: island.notch.width)
+                status.frame(width: 24)
             }
-            .frame(width: 24)
-            Spacer(minLength: island.notch.width)
-            status.frame(width: 24)
         }
         .padding(.horizontal, 10)
         .frame(height: island.notch.height)

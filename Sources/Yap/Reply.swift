@@ -4,6 +4,7 @@ import Foundation
 /// leaves open for the user, and the earlier ones it closed.
 ///
 ///     <yap>
+///     title: <what it is about, a few words>
 ///     say: <spoken report>
 ///     decide: <question> :: <options and recommendation>
 ///     todo: <what to do> :: <why, where, how>
@@ -27,6 +28,8 @@ struct Reply {
     }
 
     var say = ""
+    /// A few words naming the reply, for the lists of what Yap was told.
+    var title: String?
     /// A narrated briefing page (the yap-briefing skill): Yap opens it and reads its steps.
     var brief: String?
     var items: [Item] = []
@@ -80,16 +83,17 @@ struct Reply {
                 if !title.isEmpty { reply.items.append(Item(kind: key == "todo" ? .todo : .decision, title: title, detail: detail)) }
             case "done": reply.done.append(done(line))
             case "brief": reply.brief = line
+            case "title": reply.title = clean(line)
             default: break
             }
         }
         for raw in body.components(separatedBy: .newlines) {
             let line = raw.trimmingCharacters(in: .whitespaces)
-            if let match = line.range(of: #"^(say|decide|todo|done|brief)\s*:"#, options: [.regularExpression, .caseInsensitive]) {
+            if let match = line.range(of: #"^(title|say|decide|todo|done|brief)\s*:"#, options: [.regularExpression, .caseInsensitive]) {
                 flush()
                 key = String(line[match].dropLast()).trimmingCharacters(in: .whitespaces).lowercased()
                 value = String(line[match.upperBound...])
-            } else if key != nil, key != "brief" {
+            } else if key != nil, key != "brief", key != "title" {
                 // An entry that runs on: the next lines belong to it (a path doesn't run on).
                 value += " " + line
             }

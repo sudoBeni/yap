@@ -255,7 +255,7 @@ final class Agents: ObservableObject {
             Briefing.shared.present(page, session: session)
         }
         // Kept even when muted: it waits in the menu as unheard.
-        let entry = reply.say.isEmpty ? nil : History.shared.record(reply.say, session: session)
+        let entry = reply.say.isEmpty ? nil : History.shared.record(reply.say, session: session, headline: reply.title)
         guard Settings.shared.announce else { return }
         Reader.shared.announce(reply.say, session: session, items: items.map(\.id), closed: closed.map(\.id), history: entry)
     }

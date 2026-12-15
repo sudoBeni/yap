@@ -136,13 +136,17 @@ struct FocusReading: View {
 
 /// 👁 Fokus: switches between the paragraph and one word at a time (⌥⇧F).
 struct FocusToggle: View {
+    /// Only the eye, for beside the notch.
+    var compact = false
     @ObservedObject private var settings = Settings.shared
 
     var body: some View {
         Button { settings.focusMode.toggle() } label: {
-            Label("Fokus", systemImage: "eye")
+            Group {
+                if compact { Image(systemName: "eye").frame(width: 14, height: 16) } else { Label("Fokus", systemImage: "eye") }
+            }
                 .font(.system(size: 11, weight: .medium))
-                .padding(.horizontal, 9)
+                .padding(.horizontal, compact ? 5 : 9)
                 .padding(.vertical, 4)
                 .foregroundStyle(settings.focusMode ? Color.accent : .white.opacity(0.6))
                 .background(settings.focusMode ? Color.accent.opacity(0.16) : Color.surface, in: Capsule())

@@ -19,6 +19,8 @@ enum Snapshot {
                      root: "/x/beerapp", sessionID: "s1"),
             OpenItem(kind: .decision, title: "Port für den Dev-Server?", detail: "3000 ist belegt; 3001 oder 5173.",
                      root: "/x/yap", sessionID: "s2"),
+            OpenItem(kind: .todo, title: "Alte Icons löschen", created: Date().addingTimeInterval(-12 * 24 * 3600),
+                     root: "/x/beerapp", sessionID: "s0", sessionTitle: "Icons erneuern"),
         ]
         Items.shared.preview(items)
         Agents.shared.preview([
@@ -40,20 +42,24 @@ enum Snapshot {
             .init(kind: .summary, text: "Die Tests für den Hook sind grün.", session: yap),
         ])
         let now = Date()
-        func entry(_ minutes: Double, _ root: String, _ title: String?, _ text: String, heard: Bool = true) -> History.Entry {
+        func entry(_ minutes: Double, _ root: String, _ title: String?, _ text: String, heard: Bool = true,
+                   headline: String? = nil) -> History.Entry {
             History.Entry(date: now.addingTimeInterval(-minutes * 60), root: root, cwd: root, sessionID: nil,
-                          title: title, text: text, heard: heard)
+                          title: title, text: text, heard: heard, headline: headline)
         }
         History.shared.preview([
             entry(60 * 26, "/x/beerapp", "Runden-Ansicht", "Gestern habe ich die Datenbank auf die neue Struktur umgezogen."),
             entry(90, "/x/website", "Neue Startseite", "Das Menü klappt jetzt auf dem Handy richtig auf."),
-            entry(40, "/x/beerapp", "Runden-Ansicht aufräumen", "Die Liste ist jetzt nach Datum gruppiert, die Tests laufen durch."),
+            entry(40, "/x/beerapp", "Runden-Ansicht aufräumen", "Die Liste ist jetzt nach Datum gruppiert, die Tests laufen durch.",
+                  headline: "Runden nach Datum gruppiert"),
+            entry(20, "/x/beerapp", "Runden-Ansicht aufräumen", "Du hast gefragt, ob leere Runden verschwinden sollen. Ich habe sie grau gelassen.", heard: false),
             entry(12, "/x/yap", "Hook testen", "Der Hook läuft jetzt in zehn Millisekunden durch.", heard: false),
             entry(8, "/x/website", "Neue Startseite", "Die Startseite ist fertig, offen ist nur noch das Logo.", heard: false),
             entry(3, "/x/yap", "Hook testen", "Die Tests für den Hook sind grün.", heard: false),
         ])
         render(ReadingView(), width: Island.readingWidth, to: folder + "/reading.png")
         render(MenuView(), width: Island.menuWidth, to: folder + "/menu.png")
+        render(MenuView(unfolded: "/x/beerapp"), width: Island.menuWidth, to: folder + "/menu-project.png")
         let bot = "Damit sind **5 Formulare** bereit:\n\n| Rechnung | Betrag | Fällig |\n|---|---:|---|\n| SVRI 2627020 | 10'910.00 | 06.12. (überfällig) |\n| Swiss Volley 144483 | 6'750.00 | 17.12. |\n| ERIMA RCH26-011565 | 153.50 | |\n\nNoch offen:\n- **Telefon:** ein Pflichtfeld, deine Nummer reicht.\n- **IBAN:** steht im Spesenformular.\n\n```\nyap speak < reply.md\n```"
         let table = bot as NSString
         Reader.shared.preview(.init(kind: .summary, text: bot, session: session),
@@ -78,10 +84,17 @@ enum Snapshot {
 
     private static func render<V: View>(_ view: V, width: CGFloat, to path: String) {
         let ear: CGFloat = 14
+        let reading = V.self == ReadingView.self
         let root = VStack(spacing: 0) {
             HStack {
-                YapMark(size: 15, speaking: false, color: .accent).frame(width: 24)
-                Spacer()
+                if reading {
+                    NotchControls.Left()
+                    Spacer(minLength: 200)
+                    NotchControls.Right()
+                } else {
+                    YapMark(size: 15, speaking: false, color: .accent).frame(width: 24)
+                    Spacer()
+                }
             }
             .padding(.horizontal, 10)
             .frame(height: 32)

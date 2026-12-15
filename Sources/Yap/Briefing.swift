@@ -43,7 +43,10 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
     private var sentence = -1
     private var subscriptions: Set<AnyCancellable> = []
     private var sharing = false
-    private var shareWhenLoaded = false
+    /// A share waiting for its page to load: the copy with the voice, or the video.
+    private var shareWhenLoaded: ShareKind?
+
+    enum ShareKind { case page, video }
 
     private override init() {
         super.init()
@@ -186,17 +189,18 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
     // MARK: Share
 
     /// Opens the briefing (if it isn't already) and builds its copy with the voice inside.
-    func share(_ path: String) {
+    func share(_ path: String, as kind: ShareKind = .page) {
         let url = URL(fileURLWithPath: path)
         if self.url?.standardizedFileURL == url.standardizedFileURL, web?.isLoading == false {
-            shareCurrent()
+            shareCurrent(as: kind)
         } else {
-            shareWhenLoaded = true
+            shareWhenLoaded = kind
             open(url)
         }
     }
 
-    func shareCurrent() {
+    /// The copy with the voice (a page that plays in a browser), or a video for the phone.
+    func shareCurrent(as kind: ShareKind = .page) {
         guard !sharing, let url, let web else { return }
         sharing = true
         let split = "JSON.stringify([...document.querySelectorAll('section.step')].map(s => { const t = s.dataset.say || ''; "
@@ -211,9 +215,11 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
                 self.shareStatus = "Ton wird erstellt …"
                 Task { @MainActor in
                     do {
-                        let file = try await BriefingExport.withVoice(url, sentences: sentences) { [weak self] fraction in
-                            self?.shareStatus = "Ton wird erstellt … \(Int(fraction * 100)) %"
-                        }
+                        let file = kind == .video
+                            ? try await BriefingVideo.make(url, sentences: sentences) { [weak self] status in self?.shareStatus = status }
+                            : try await BriefingExport.withVoice(url, sentences: sentences) { [weak self] fraction in
+                                self?.shareStatus = "Ton wird erstellt … \(Int(fraction * 100)) %"
+                            }
                         self.shareFinished(file, error: nil)
                     } catch {
                         self.shareFinished(nil, error: SpeechError.short(error))
@@ -345,9 +351,9 @@ final class Briefing: NSObject, ObservableObject, WKNavigationDelegate, WKScript
                 saveRecent()
             }
         }
-        if shareWhenLoaded {
-            shareWhenLoaded = false
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.shareCurrent() }
+        if let kind = shareWhenLoaded {
+            shareWhenLoaded = nil
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.shareCurrent(as: kind) }
         }
         webView.evaluateJavaScript("document.body.classList.add('window', 'yap'); JSON.stringify(window.yapSteps ? window.yapSteps() : [])") { [weak self] result, _ in
             MainActor.assumeIsolated {

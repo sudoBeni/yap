@@ -323,57 +323,226 @@ private struct NewPage: View {
 
 // MARK: - Open
 
-/// The open items of all projects, project by project, session by session.
+/// The open items, project by project, session by session, the questions first.
+/// Above them a filter: questions or todos, and one project or all.
 private struct OpenPage: View {
     let groups: [ProjectGroup]
+    @ObservedObject private var island = Island.shared
+    @State private var kind = Kind.all
+
+    enum Kind { case all, decisions, todos }
 
     var body: some View {
         let hidden = NowAsking.shownIDs
         let withItems = groups.filter { $0.items.contains { !hidden.contains($0.id) } }
+        let scoped = withItems.filter { island.openFilter == nil || $0.root == island.openFilter }
+        let items = scoped.flatMap(\.items).filter { !hidden.contains($0.id) }
+        let shown: [(group: ProjectGroup, items: [OpenItem])] = scoped.compactMap { group in
+            let mine = group.items.filter { !hidden.contains($0.id) && matches($0) }
+            return mine.isEmpty ? nil : (group, mine)
+        }
         ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
-                if withItems.isEmpty {
-                    Empty(text: "Nichts offen.")
+            VStack(alignment: .leading, spacing: 18) {
+                filters(items: items, projects: withItems)
+                if shown.isEmpty {
+                    Empty(text: items.isEmpty ? "Nichts offen." : kind == .decisions ? "Keine offenen Fragen." : "Keine Todos.")
                 }
-                ForEach(withItems) { group in
-                    VStack(alignment: .leading, spacing: 10) {
-                        ProjectHeading(root: group.root) {
-                            Button("Projekt") { Island.shared.open(.project(group.root)) }
+                ForEach(shown, id: \.group.id) { part in
+                    VStack(alignment: .leading, spacing: 14) {
+                        ProjectHeading(root: part.group.root) {
+                            Text(counts(part.items)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.45))
+                            if island.openFilter == nil {
+                                Button("Nur dieses") { island.openFilter = part.group.root }
+                                    .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(.white.opacity(0.4))
+                            }
+                            Button("Projekt") { island.open(.project(part.group.root)) }
                                 .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(.white.opacity(0.4))
                         }
-                        ItemsBySession(items: group.items.filter { !hidden.contains($0.id) }, root: group.root)
+                        ItemsBySession(items: part.items, root: part.group.root)
                     }
+                    .padding(.vertical, 14)
+                    .padding(.horizontal, 8)
+                    .background(Color.white.opacity(0.025), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.05)))
                 }
             }
-            .frame(maxWidth: 680, alignment: .leading)
+            .frame(maxWidth: 720, alignment: .leading)
             .padding(24)
         }
         .scrollIndicators(.never)
     }
-}
 
-/// Open items split by the session they came from, each with its own send line.
-struct ItemsBySession: View {
-    let items: [OpenItem]
-    let root: String
+    private func matches(_ item: OpenItem) -> Bool {
+        switch kind {
+        case .all: true
+        case .decisions: item.kind == .decision
+        case .todos: item.kind == .todo
+        }
+    }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            ForEach(parts, id: \.key) { part in
-                ItemsPanel(ids: part.items.map(\.id), session: part.session, root: root)
+    private func filters(items: [OpenItem], projects: [ProjectGroup]) -> some View {
+        let decisions = items.filter { $0.kind == .decision }.count
+        return HStack(spacing: 6) {
+            chip("Alle", count: items.count, on: kind == .all) { kind = .all }
+            chip("Fragen", count: decisions, on: kind == .decisions, color: .waiting) { kind = .decisions }
+            chip("Todos", count: items.count - decisions, on: kind == .todos) { kind = .todos }
+            Spacer()
+            if let root = island.openFilter {
+                HStack(spacing: 6) {
+                    ProjectIcon(root: root, bot: Bot.at(root), size: 14)
+                    Text(Bot.at(root)?.name ?? Projects.shared.look(root).name).lineLimit(1)
+                    Button { island.openFilter = nil } label: {
+                        Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).frame(width: 14, height: 14)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Alle Projekte zeigen")
+                }
+                .font(.system(size: 12, weight: .medium))
+                .padding(.leading, 9).padding(.trailing, 5).padding(.vertical, 4)
+                .background(Color.surfaceHover, in: Capsule())
+            } else if projects.count > 1 {
+                Menu {
+                    ForEach(projects) { group in
+                        Button(group.name + " · \(group.items.count)") { island.openFilter = group.root }
+                    }
+                } label: {
+                    Text("Alle Projekte")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .font(.system(size: 12))
             }
         }
     }
 
-    private var parts: [(key: String, session: Session?, items: [OpenItem])] {
-        var order: [String] = []
-        var groups: [String: [OpenItem]] = [:]
-        for item in items {
-            let key = item.sessionID ?? item.root
-            if groups[key] == nil { order.append(key) }
-            groups[key, default: []].append(item)
+    private func chip(_ title: String, count: Int, on: Bool, color: Color? = nil, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Text(title)
+                Text("\(count)").monospacedDigit().foregroundStyle(on ? (color ?? .white) : (color ?? .white).opacity(0.5))
+            }
+            .font(.system(size: 12, weight: on ? .semibold : .regular))
+            .foregroundStyle(on ? .white : .white.opacity(0.6))
+            .padding(.horizontal, 11)
+            .padding(.vertical, 5)
+            .background(on ? Color.surfaceHover : Color.clear, in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.white.opacity(on ? 0 : 0.08)))
+            .contentShape(Capsule())
         }
-        return order.map { key in (key, Agents.shared.sessions[key], groups[key]!) }
+        .buttonStyle(.plain)
+    }
+
+    private func counts(_ items: [OpenItem]) -> String {
+        let decisions = items.filter { $0.kind == .decision }.count
+        let todos = items.count - decisions
+        var parts: [String] = []
+        if decisions > 0 { parts.append(decisions == 1 ? "1 Frage" : "\(decisions) Fragen") }
+        if todos > 0 { parts.append(todos == 1 ? "1 Todo" : "\(todos) Todos") }
+        return parts.joined(separator: " · ")
+    }
+}
+
+/// Open items split by the session they came from, newest session first, each with
+/// its name, how old it is and its own send line; the questions before the todos.
+/// Sessions quiet for over a week fold away below.
+struct ItemsBySession: View {
+    let items: [OpenItem]
+    let root: String
+    @State private var showsOlder = false
+
+    private static let stale: TimeInterval = 7 * 24 * 3600
+
+    var body: some View {
+        let parts = self.parts
+        let fresh = parts.filter { !$0.stale }
+        let older = parts.filter(\.stale)
+        VStack(alignment: .leading, spacing: 18) {
+            ForEach(fresh, id: \.key) { part in section(part) }
+            if !older.isEmpty {
+                Button { withAnimation(.easeOut(duration: 0.2)) { showsOlder.toggle() } } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: showsOlder ? "chevron.down" : "chevron.right").font(.system(size: 8, weight: .bold))
+                        Text("Älter als eine Woche · \(older.reduce(0) { $0 + $1.items.count }) "
+                             + (older.count == 1 ? "aus einer Session" : "aus \(older.count) Sessions"))
+                    }
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.45))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 8)
+                if showsOlder || fresh.isEmpty {
+                    ForEach(older, id: \.key) { part in section(part).opacity(0.85) }
+                }
+            }
+        }
+        .onChange(of: root) { _, _ in showsOlder = false }
+    }
+
+    private func section(_ part: Part) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SessionLine(part: part)
+            ItemsPanel(ids: part.items.map(\.id), session: part.session, root: root)
+                .padding(.leading, 8)
+        }
+        .padding(.horizontal, 8)
+    }
+
+    struct Part {
+        let key: String
+        let session: Session?
+        let items: [OpenItem]
+        var newest: Date { items.map(\.created).max() ?? .distantPast }
+        var stale: Bool { Date().timeIntervalSince(newest) > ItemsBySession.stale }
+        var title: String { session?.title ?? items.compactMap(\.sessionTitle).last ?? "Ohne Session" }
+    }
+
+    private var parts: [Part] {
+        var groups: [String: [OpenItem]] = [:]
+        for item in items { groups[item.sessionID ?? item.root, default: []].append(item) }
+        return groups.map { key, items in
+            // The questions first, each kind in the order it came.
+            let sorted = items.sorted { a, b in
+                a.kind != b.kind ? a.kind == .decision : a.created < b.created
+            }
+            return Part(key: key, session: Agents.shared.sessions[key], items: sorted)
+        }
+        .sorted { $0.newest > $1.newest }
+    }
+}
+
+/// Above a session's items: whether it still runs, its name, how old its newest item is.
+private struct SessionLine: View {
+    let part: ItemsBySession.Part
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Circle().fill(color).frame(width: 6, height: 6)
+            Text(part.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
+            if part.session?.state == .waiting {
+                Text("wartet").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.waiting)
+            }
+            Text(part.newest.formatted(.relative(presentation: .named)))
+                .font(.system(size: 11)).foregroundStyle(.white.opacity(0.35)).lineLimit(1)
+            Spacer(minLength: 4)
+            if let session = part.session, session.app != nil {
+                Button { Island.shared.closeBig(); Orca.reveal(session) } label: {
+                    Image(systemName: "arrow.up.forward").font(.system(size: 10))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.white.opacity(0.35))
+                .help("Zur Session")
+            }
+        }
+    }
+
+    private var color: Color {
+        switch part.session?.state {
+        case .waiting: .waiting
+        case .working: .accent
+        case nil: .white.opacity(0.15)
+        default: .white.opacity(0.35)
+        }
     }
 }
 
@@ -433,6 +602,9 @@ private struct BriefingsPage: View {
                 Button("Teilen …") { briefing.shareCurrent() }
                     .buttonStyle(QuietButtonStyle())
                     .help("Eine Kopie mit Yaps Stimme darin, die in jedem Browser abspielt")
+                Button { briefing.shareCurrent(as: .video) } label: { Label("Video", systemImage: "iphone") }
+                    .buttonStyle(QuietButtonStyle())
+                    .help("Ein Video im Hochformat mit Yaps Stimme, fürs Handy (per AirDrop in die Fotos)")
                 Button { briefing.reveal(path) } label: { Image(systemName: "folder") }
                     .buttonStyle(QuietButtonStyle()).help("Im Finder zeigen")
                 Button { briefing.openInBrowser(path) } label: { Image(systemName: "safari") }

@@ -10,11 +10,12 @@ import NaturalLanguage
 ///     Yap snapshot <folder>                           the island's views as PNGs, with sample data
 ///     Yap brief-shot <page.html> <out.png> [step] [sentence]   a briefing page as Yap shows it
 ///     Yap share-brief <page.html>                     the copy with the voice inside, as "Teilen" does
+///     Yap video-brief <page.html>                     the video for the phone, as "Video" does
 ///     Yap bots [reply.txt]                            the Orca bots Yap knows, and what it would say for a reply
 ///     Yap projects <folder>…                          how Yap shows these projects (Orca's name, color, icon)
 ///     Yap kokoro <out-folder> [voice]                 loads Kokoro and times a few sentences
 enum Developer {
-    static let commands: Set<String> = ["parse", "speak", "along", "snapshot", "brief-shot", "share-brief", "bots", "projects", "kokoro"]
+    static let commands: Set<String> = ["parse", "speak", "along", "snapshot", "brief-shot", "share-brief", "video-brief", "bots", "projects", "kokoro", "titles"]
 
     static func run(_ command: String, _ arguments: [String]) -> Never {
         switch command {
@@ -30,7 +31,19 @@ enum Developer {
                               sentence: arguments.count > 3 ? Int(arguments[3]) ?? 0 : 0)
             }
         case "share-brief" where arguments.count >= 1: shareBrief(arguments[0])
+        case "video-brief" where arguments.count >= 1:
+            Keychain.offline = true
+            MainActor.assumeIsolated { _ = NSApplication.shared.setActivationPolicy(.prohibited) }
+            shareBrief(arguments[0], video: true)
         case "bots": bots(reply: arguments.first)
+        case "titles":
+            // The short names the lists show, for the last entries Yap was told.
+            MainActor.assumeIsolated {
+                for entry in History.shared.recent.prefix(Int(arguments.first ?? "") ?? 30) {
+                    print((entry.headline != nil ? "T " : "  ") + History.label(entry))
+                }
+            }
+            exit(0)
         case "projects": projects(arguments)
         case "kokoro" where arguments.count >= 1: kokoro(folder: arguments[0], voice: arguments.count > 1 ? arguments[1] : Kokoro.defaultVoice)
         default:
@@ -146,7 +159,7 @@ enum Developer {
         return result == KERN_SUCCESS ? Double(info.phys_footprint) : 0
     }
 
-    private static func shareBrief(_ path: String) -> Never {
+    private static func shareBrief(_ path: String, video: Bool = false) -> Never {
         let page = URL(fileURLWithPath: path)
         let html = (try? String(contentsOf: page, encoding: .utf8)) ?? ""
         func all(_ pattern: String, in text: String, group: Int) -> [String] {
@@ -161,7 +174,9 @@ enum Developer {
         let start = Date()
         Task { @MainActor in
             do {
-                let file = try await BriefingExport.withVoice(page, sentences: sentences) { _ in }
+                let file = video
+                    ? try await BriefingVideo.make(page, sentences: sentences) { print($0) }
+                    : try await BriefingExport.withVoice(page, sentences: sentences) { _ in }
                 let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int) ?? 0
                 print(String(format: "%@ · %.1f MB · %.0fs", file.path, Double(size) / 1_048_576, Date().timeIntervalSince(start)))
             } catch {

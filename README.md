@@ -26,6 +26,7 @@ Claude Code ──hook──▶ Yap hook ──events.jsonl──▶ Yap.app ─
 
   ```
   <yap>
+  title: a few words, for the list
   say: spoken report
   decide: question :: options and recommendation
   todo: what to do :: why, where, how
@@ -53,7 +54,10 @@ Claude Code ──hook──▶ Yap hook ──events.jsonl──▶ Yap.app ─
 | Keys | |
 |---|---|
 | point at the notch / ⌥Space | the small menu: everything new in one click, the projects (▶ new, ? asks) |
-| click a project / "Alles öffnen" | the big notch over most of the screen: Neu, Offen, Briefings, Verlauf, projects, player; esc closes it, playing goes on |
+| click a project in the menu | its last five reports fold out, each with its short title (the reply's `title:` line), heard or not; a click hears one |
+| ? beside a project | the big notch on Offen, only that project: questions first, by session, filters for questions, todos and project; items over a week old fold away |
+| "Alles öffnen" | the big notch over most of the screen: Neu, Offen, Briefings, Verlauf, projects, player; esc closes it, playing goes on |
+| while reading | the controls sit beside the notch (back, play, forward · focus, speed), a thin progress line under it |
 | ⌥⇧R | read the marked text |
 | ⌥⇧Space | pause / resume, hear a finished summary again |
 | ⌥⇧← / ⌥⇧→ | previous / next sentence |
@@ -99,7 +103,7 @@ Developer checks:
 | `Check.swift`, `ItemsCommand.swift` | `Yap check` (forks find done items) and `Yap list / done / add / merge` (the yap-check skill) |
 | `Speech.swift`, `Kokoro.swift`, `Chunker.swift`, `ScriptWriter.swift`, `ClipPlayer.swift` | voices, sentences, spoken form, playback |
 | `Markup.swift`, `Spoken.swift`, `MarkupView.swift` | Markdown in blocks, what the voice says for each, how the notch shows them |
-| `Briefing.swift`, `BriefingExport.swift` | briefing pages: open, play, keep, share with the voice inside |
+| `Briefing.swift`, `BriefingExport.swift`, `BriefingVideo.swift` | briefing pages: open, play, keep, share with the voice inside or as a video |
 | `Selection.swift` | marked text and its on-screen highlight |
 | `Setup.swift`, `Settings.swift`, `SettingsWindow.swift` | hooks in Claude's settings, preferences |
 | `Developer.swift`, `Snapshot.swift` | the developer checks above, and a few more |
@@ -110,7 +114,9 @@ On "Yap, zeig mir …" the session builds a narrated page (the yap-briefing skil
 reads it when you press play, the page following the voice. Every briefing is kept as one self-contained file in
 `~/Documents/Yap Briefings`. "Teilen …" above the page (or right-click in the list) renders the sentences in Yap's voice
 and writes "<name> (mit Ton).html" beside it: one file with the audio inside that plays, voice and all, in any browser,
-to send to people without Yap.
+to send to people without Yap. "Video" (or "Als Video fürs Handy …") makes "<name> (Video).mp4" instead: the page in
+portrait, moving from sentence to sentence with the voice at Yap's tempo. AirDrop puts it straight into the phone's
+Photos; it plays anywhere, where a page with a player in it doesn't (the Files app runs no scripts).
 
 ## License
 

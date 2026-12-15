@@ -54,26 +54,9 @@ enum BriefingExport {
     static func withVoice(_ page: URL, sentences: [[String]], progress: @escaping @MainActor (Double) -> Void) async throws -> URL {
         guard var html = try? String(contentsOf: page, encoding: .utf8) else { throw Failure(errorDescription: "Seite nicht lesbar") }
         html = inlineImages(html, base: page.deletingLastPathComponent())
-        let engine = await MainActor.run { Settings.shared.makeEngine(rewrite: false) }
-        let total = max(sentences.joined().count, 1)
-        var done = 0
-        var audio: [[String]] = []
-        for step in sentences {
-            var clips: [String] = []
-            for sentence in step {
-                let chunks = Chunker.chunks(from: sentence, firstLimit: 2000, limit: 2000)
-                var files: [URL] = []
-                let m4a = ClipFiles.newURL("m4a")
-                defer { for file in files + [m4a] { try? FileManager.default.removeItem(at: file) } }
-                for chunk in chunks { files.append(try await engine.synthesize(chunk).url) }
-                try encode(files, to: m4a)
-                clips.append("data:audio/mp4;base64," + (try Data(contentsOf: m4a)).base64EncodedString())
-                done += 1
-                let fraction = Double(done) / Double(total)
-                await progress(fraction)
-            }
-            audio.append(clips)
-        }
+        let clips = try await voice(sentences, progress: progress)
+        defer { for file in clips.joined() { try? FileManager.default.removeItem(at: file) } }
+        let audio = try clips.map { try $0.map { "data:audio/mp4;base64," + (try Data(contentsOf: $0)).base64EncodedString() } }
         let rate = await MainActor.run { Settings.shared.speed }
         let json = String(decoding: try JSONSerialization.data(withJSONObject: audio), as: UTF8.self)
         let player = playerScript(json: json, rate: rate)
@@ -89,10 +72,50 @@ enum BriefingExport {
         return target
     }
 
+    /// Each sentence in Yap's voice, as a small AAC file per sentence (the caller removes them).
+    static func voice(_ sentences: [[String]], progress: @escaping @MainActor (Double) -> Void) async throws -> [[URL]] {
+        let engine = await MainActor.run { Settings.shared.makeEngine(rewrite: false) }
+        let total = max(sentences.joined().count, 1)
+        var done = 0
+        var made: [URL] = []
+        var audio: [[URL]] = []
+        do {
+            for step in sentences {
+                var clips: [URL] = []
+                for sentence in step {
+                    let chunks = Chunker.chunks(from: sentence, firstLimit: 2000, limit: 2000)
+                    var files: [URL] = []
+                    defer { for file in files { try? FileManager.default.removeItem(at: file) } }
+                    for chunk in chunks { files.append(try await engine.synthesize(chunk).url) }
+                    let m4a = ClipFiles.newURL("m4a")
+                    made.append(m4a)
+                    try encode(files, to: m4a)
+                    clips.append(m4a)
+                    done += 1
+                    await progress(Double(done) / Double(total))
+                }
+                audio.append(clips)
+            }
+        } catch {
+            for file in made { try? FileManager.default.removeItem(at: file) }
+            throw error
+        }
+        return audio
+    }
+
     /// Stands in for Yap's message handler before the page's own script runs, so every
     /// briefing page (from any template version) plays the audio as it would ask Yap to.
     private static func playerScript(json: String, rate: Double) -> String {
         """
+        <style>
+        /* (Before the page's own styles, so "html" in front wins.) On a phone: less margin, room for the dot on the left, the player clear of the home bar. */
+        @media (max-width: 640px) {
+          html body.window { padding: 20px 16px calc(110px + env(safe-area-inset-bottom)) 36px; }
+          html body.window .controls { bottom: calc(14px + env(safe-area-inset-bottom)); }
+          html .bars .row { grid-template-columns: 96px 1fr 48px; }
+          html header.brief h1 { font-size: 24px; }
+        }
+        </style>
         <script>
         /* Yap's voice, built in: play reads the sentences aloud and moves the page (yapGo/yapState). */
         (() => {
@@ -100,6 +123,7 @@ enum BriefingExport {
           const audio = \(json);
           const player = new Audio();
           player.preservesPitch = true;
+          player.setAttribute('playsinline', '');
           let step = 0, sentence = 0, active = false;
           const state = s => window.yapState && window.yapState(s);
           function at(i, s) {

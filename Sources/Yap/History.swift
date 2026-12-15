@@ -17,6 +17,8 @@ final class History: ObservableObject {
         var title: String?
         var text: String
         var heard = false
+        /// What the reply is about, in a few words (its `title:` line).
+        var headline: String?
     }
 
     @Published private(set) var entries: [Entry] = []
@@ -40,9 +42,9 @@ final class History: ObservableObject {
 
     /// A new summary; returns its id, so the reading can mark it heard.
     @discardableResult
-    func record(_ text: String, session: Session) -> UUID {
+    func record(_ text: String, session: Session, headline: String? = nil) -> UUID {
         let entry = Entry(date: Date(), root: session.root, cwd: session.cwd, sessionID: session.id,
-                          title: session.title, text: text)
+                          title: session.title, text: text, headline: headline)
         entries.append(entry)
         save()
         return entry.id
@@ -71,6 +73,49 @@ final class History: ObservableObject {
     var unheardCount: Int { entries.count { !$0.heard } }
     /// Newest first, all projects.
     var recent: [Entry] { entries.reversed() }
+
+    /// The newest few of a project, newest first.
+    func latest(root: String, count: Int = 5) -> [Entry] {
+        Array(entries.lazy.reversed().filter { $0.root == root }.prefix(count))
+    }
+
+    /// A short name for an entry: its headline, else its first sentence without the lead-in.
+    static func label(_ entry: Entry) -> String {
+        if let headline = entry.headline, !headline.isEmpty { return headline }
+        return derivedLabel(entry.text)
+    }
+
+    static func derivedLabel(_ text: String) -> String {
+        // A bot's reply: a heading near the top says best what it is about; else the first text.
+        let blocks = Markup(text).blocks.filter {
+            if case .code = $0.kind { return false }
+            if case .rule = $0.kind { return false }
+            return true
+        }
+        let heading = blocks.prefix(3).first { if case .heading = $0.kind { return true } else { return false } }
+        let ns = text as NSString
+        var line = (heading ?? blocks.first).map { Markup.plain(ns.substring(with: $0.range)) } ?? ""
+        line = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        let plain = line as NSString
+        if heading == nil, let first = Chunker.sentenceRanges(in: plain, within: NSRange(location: 0, length: plain.length)).first {
+            line = plain.substring(with: first).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        // "Du hast gefragt, ob …" says nothing in a list: what comes after it does.
+        let leadIns = [#"^(Du|Sie) (hast|hattest|wolltest|willst|möchtest|hast mich|hattest mich) [^,]{0,40}?(gefragt|gebeten|wissen wollen|wollen)?,\s*(ob|dass|wie|was|warum|wo|wann|welche[rsmn]?)?\s*"#,
+                        #"^(Du|Sie) (wolltest|willst|möchtest),?\s*(dass|wissen,?\s*(ob|wie|was))?\s*"#,
+                        #"^You (asked|wanted)( me)?( to| whether| if| how| what)?\s*"#]
+        for pattern in leadIns {
+            if let match = line.range(of: pattern, options: [.regularExpression, .caseInsensitive]), match.upperBound < line.endIndex {
+                line = String(line[match.upperBound...])
+                break
+            }
+        }
+        line = line.trimmingCharacters(in: CharacterSet(charactersIn: " .:!"))
+        if let first = line.first { line = first.uppercased() + line.dropFirst() }
+        guard line.count > 64 else { return line }
+        let cut = line.prefix(64)
+        return (cut.range(of: " ", options: .backwards).map { String(cut[..<$0.lowerBound]) } ?? String(cut)) + " …"
+    }
 
     func name(_ entry: Entry) -> String {
         Bot.at(entry.cwd)?.name ?? Projects.shared.look(entry.root, fallbackName: (entry.root as NSString).lastPathComponent).name

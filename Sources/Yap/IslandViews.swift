@@ -60,16 +60,17 @@ struct ReadingView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            // The controls sit beside the notch; here only how far it has come.
+            if Self.hasControls { ReadingProgress().padding(.horizontal, -4).padding(.bottom, -6) }
             header
             if !reader.waiting.isEmpty { InboxStrip() }
             if let message = reader.message { Notice(text: message) }
-            if reader.current != nil && !reader.chunkText.isEmpty && (reader.isActive || reader.isFinished) {
+            if Self.hasControls {
                 if Settings.shared.focusMode && reader.isActive {
                     FocusReading(width: Island.readingWidth - 36).frame(maxWidth: .infinity)
                 } else {
                     ReadingPreview()
                 }
-                Controls()
             }
             if let reading = reader.current {
                 if reading.kind == .summary, !(reading.items.isEmpty && reading.closed.isEmpty) {
@@ -83,6 +84,12 @@ struct ReadingView: View {
         .padding(.top, 8)
         .padding(.bottom, 18)
         .frame(width: Island.readingWidth)
+    }
+
+    /// Something is read (or was, to the end): the text shows, the controls beside the notch.
+    @MainActor static var hasControls: Bool {
+        let reader = Reader.shared
+        return reader.current != nil && !reader.chunkText.isEmpty && (reader.isActive || reader.isFinished)
     }
 
     private var header: some View {
@@ -143,53 +150,72 @@ struct ReadingView: View {
     }
 }
 
-private struct Controls: View {
+/// How far the reading has come, a thin line under the notch.
+struct ReadingProgress: View {
     @ObservedObject private var reader = Reader.shared
 
     var body: some View {
-        VStack(spacing: 10) {
-            GeometryReader { geometry in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.1))
-                    Capsule().fill(Color.accent).frame(width: max(geometry.size.width * reader.progress, 3))
-                }
+        GeometryReader { geometry in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.1))
+                Capsule().fill(Color.accent).frame(width: max(geometry.size.width * reader.progress, 3))
             }
-            .frame(height: 3)
-            HStack(spacing: 6) {
-                icon("backward.fill", help: "Satz zurück (⌥⇧←)") { reader.previousSentence() }
+        }
+        .frame(height: 3)
+    }
+}
+
+/// The reading's controls, beside the notch: back, play and forward on the left,
+/// focus and the speed on the right.
+enum NotchControls {
+    struct Left: View {
+        @ObservedObject private var reader = Reader.shared
+
+        var body: some View {
+            HStack(spacing: 2) {
+                NotchControls.icon("backward.fill", help: "Satz zurück (⌥⇧←)") { reader.previousSentence() }
                 Button { reader.togglePause() } label: {
                     Image(systemName: reader.isFinished ? "arrow.counterclockwise"
                           : reader.isPaused ? "play.fill" : "pause.fill")
-                        .font(.system(size: 13, weight: .bold))
+                        .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(.black)
-                        .frame(width: 32, height: 32)
+                        .frame(width: 24, height: 24)
                         .background(Color.accent, in: Circle())
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .help(reader.isFinished ? "Nochmal hören" : reader.isPaused ? "Weiter (⌥⇧Leertaste)" : "Pause (⌥⇧Leertaste)")
-                icon("forward.fill", help: "Nächster Satz (⌥⇧→)") { reader.nextSentence() }
+                NotchControls.icon("forward.fill", help: "Nächster Satz (⌥⇧→)") { reader.nextSentence() }
                 if !reader.queue.isEmpty && reader.isActive {
-                    icon("forward.end.fill", help: "Überspringen, zur nächsten Ansage") { reader.skip() }
+                    NotchControls.icon("forward.end.fill", help: "Überspringen, zur nächsten Ansage") { reader.skip() }
                 }
-                Spacer()
-                FocusToggle().padding(.trailing, 4)
+            }
+        }
+    }
+
+    struct Right: View {
+        @ObservedObject private var reader = Reader.shared
+
+        var body: some View {
+            HStack(spacing: 4) {
+                FocusToggle(compact: true)
                 HStack(spacing: 0) {
-                    icon("minus", help: "Langsamer (⌥⇧↓)") { reader.changeSpeed(by: -0.1) }
+                    NotchControls.icon("minus", help: "Langsamer (⌥⇧↓)", size: 8) { reader.changeSpeed(by: -0.1) }
                     Text(reader.speed.formatted(.number.precision(.fractionLength(1...2))) + "×")
-                        .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                        .frame(minWidth: 40)
-                    icon("plus", help: "Schneller (⌥⇧↑)") { reader.changeSpeed(by: 0.1) }
+                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        .frame(minWidth: 32)
+                    NotchControls.icon("plus", help: "Schneller (⌥⇧↑)", size: 8) { reader.changeSpeed(by: 0.1) }
                 }
                 .background(Color.surface, in: Capsule())
             }
         }
     }
 
-    private func icon(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
+    static func icon(_ symbol: String, help: String, size: CGFloat = 9, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 11, weight: .bold))
-                .frame(width: 28, height: 28)
+                .font(.system(size: size, weight: .bold))
+                .frame(width: 22, height: 24)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -517,7 +543,11 @@ struct MenuView: View {
     @ObservedObject private var reader = Reader.shared
     @ObservedObject private var projects = Projects.shared
     @ObservedObject private var history = History.shared
+    /// The project whose latest reports are folded out.
+    @State private var unfolded: String?
     private let shown = 6
+
+    init(unfolded: String? = nil) { _unfolded = State(initialValue: unfolded) }
 
     var body: some View {
         let groups = ProjectGroup.all
@@ -531,7 +561,15 @@ struct MenuView: View {
                     .padding(.horizontal, 8)
             } else {
                 VStack(spacing: 1) {
-                    ForEach(groups.prefix(shown)) { group in row(group) }
+                    ForEach(groups.prefix(shown)) { group in
+                        row(group)
+                        if unfolded == group.root {
+                            // Fades in a little from above while the island grows; leaves quickly so it never overlaps.
+                            latest(group).transition(.asymmetric(
+                                insertion: .opacity.combined(with: .offset(y: -8)).animation(.easeOut(duration: 0.22).delay(0.05)),
+                                removal: .opacity.animation(.easeOut(duration: 0.1))))
+                        }
+                    }
                 }
             }
             Hover { hovering in
@@ -583,36 +621,76 @@ struct MenuView: View {
     }
 
     private func row(_ group: ProjectGroup) -> some View {
-        Hover { hovering in
+        let open = unfolded == group.root
+        return Hover { hovering in
             HStack(spacing: 10) {
                 ProjectIcon(root: group.root, bot: group.bot, size: 20)
                 Text(group.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
                 if group.isWaiting {
                     Circle().fill(Color.waiting).frame(width: 6, height: 6).help("Wartet auf dich")
                 }
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(.white.opacity(hovering || open ? 0.45 : 0))
+                    .rotationEffect(.degrees(open ? 180 : 0))
                 Spacer(minLength: 6)
                 if group.unheard > 0 {
                     Button { reader.hearUnheard(root: group.root) } label: {
                         CountPill(symbol: "play.fill", count: group.unheard, color: .accent)
                     }
                     .buttonStyle(.plain)
-                    .help("Jetzt anhören")
+                    .help(group.unheard == 1 ? "Die neue Meldung anhören" : "Die \(group.unheard) neuen Meldungen anhören")
                 }
-                if group.decisions > 0 {
-                    Button { Island.shared.open(.project(group.root)) } label: {
-                        CountPill(symbol: "questionmark", count: group.decisions, color: .waiting)
+                if !group.items.isEmpty {
+                    Button { Island.shared.openQuestions(group.root) } label: {
+                        group.decisions > 0
+                            ? CountPill(symbol: "questionmark", count: group.decisions, color: .waiting)
+                            : CountPill(symbol: "checklist", count: group.items.count, color: .white.opacity(0.6))
                     }
                     .buttonStyle(.plain)
-                    .help("Offene Fragen")
+                    .help(group.decisions > 0 ? "Die offenen Fragen beantworten" : "Die offenen Todos")
                 }
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
-            .background(hovering ? Color.surface : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .background(hovering || open ? Color.surface : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             .contentShape(Rectangle())
-            .onTapGesture { Island.shared.open(.project(group.root)) }
-            .help("Öffnen")
+            .onTapGesture {
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.9)) { unfolded = open ? nil : group.root }
+            }
+            .help(open ? "Zuklappen" : "Die letzten Meldungen")
         }
+    }
+
+    /// Under a project: its last few reports, each with a short name; a click hears it.
+    private func latest(_ group: ProjectGroup) -> some View {
+        let entries = history.latest(root: group.root)
+        return VStack(alignment: .leading, spacing: 0) {
+            if entries.isEmpty {
+                Text("Noch keine Meldungen.").font(.system(size: 12)).foregroundStyle(.white.opacity(0.4))
+                    .padding(.horizontal, 8).padding(.vertical, 5)
+            }
+            ForEach(entries) { entry in LatestRow(entry: entry) }
+            HStack(spacing: 14) {
+                Button { Island.shared.open(.project(group.root)) } label: {
+                    HStack(spacing: 3) { Text("Projekt öffnen"); Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 8, weight: .bold)) }
+                }
+                if !group.items.isEmpty {
+                    Button { Island.shared.openQuestions(group.root) } label: {
+                        Text(group.decisions > 0 ? (group.decisions == 1 ? "1 offene Frage" : "\(group.decisions) offene Fragen")
+                             : group.items.count == 1 ? "1 Todo" : "\(group.items.count) Todos")
+                    }
+                }
+                Spacer()
+            }
+            .buttonStyle(.plain)
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(.white.opacity(0.45))
+            .padding(.horizontal, 8)
+            .padding(.top, 5)
+            .padding(.bottom, 6)
+        }
+        .padding(.leading, 22)
     }
 
     private var connectBanner: some View {
@@ -639,6 +717,42 @@ struct MenuView: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}
+
+/// One report in the menu: heard or not, its short name, when. A click hears it.
+private struct LatestRow: View {
+    let entry: History.Entry
+    @ObservedObject private var reader = Reader.shared
+
+    private var playing: Bool { reader.current?.historyID == entry.id && (reader.isActive || reader.isPaused) }
+
+    var body: some View {
+        Hover { hovering in
+            Button { reader.hear(entry: entry) } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: playing ? "waveform" : hovering ? "play.fill" : "circle.fill")
+                        .font(.system(size: playing || hovering ? 9 : 5))
+                        .foregroundStyle(entry.heard && !playing && !hovering ? Color.white.opacity(0.22) : Color.accent)
+                        .frame(width: 12)
+                    Text(History.label(entry))
+                        .font(.system(size: 12, weight: entry.heard ? .regular : .semibold))
+                        .foregroundStyle(.white.opacity(entry.heard ? 0.6 : 0.95))
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    Text(entry.date.formatted(Calendar.current.isDateInToday(entry.date)
+                                              ? .dateTime.hour().minute() : .dateTime.day().month(.abbreviated)))
+                        .font(.system(size: 10).monospacedDigit()).foregroundStyle(.white.opacity(0.35))
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(playing ? Color.accent.opacity(0.1) : hovering ? Color.surface : .clear,
+                            in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(Markup.plain(entry.text).prefix(300) + (entry.heard ? "\n\nNochmals anhören" : "\n\nAnhören"))
+        }
     }
 }
 
@@ -716,14 +830,16 @@ struct HistoryRow: View {
                         }
                     }
                     VStack(alignment: .leading, spacing: 2) {
-                        if showProject {
-                            HStack(spacing: 6) {
-                                Text(History.shared.name(entry)).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                                if !entry.heard { Circle().fill(Color.accent).frame(width: 5, height: 5) }
+                        HStack(spacing: 6) {
+                            if showProject {
+                                Text(History.shared.name(entry)).foregroundStyle(.white.opacity(0.5)).lineLimit(1).fixedSize()
                             }
+                            Text(History.label(entry)).foregroundStyle(.white.opacity(entry.heard ? 0.7 : 1)).lineLimit(1)
+                            if showProject && !entry.heard { Circle().fill(Color.accent).frame(width: 5, height: 5) }
                         }
-                        Text(Markup.plain(entry.text)).font(.system(size: 13)).lineSpacing(2)
-                            .foregroundStyle(.white.opacity(entry.heard ? 0.5 : 0.85)).lineLimit(2)
+                        .font(.system(size: 13, weight: .semibold))
+                        Text(Markup.plain(entry.text)).font(.system(size: 12)).lineSpacing(2)
+                            .foregroundStyle(.white.opacity(entry.heard ? 0.45 : 0.75)).lineLimit(2)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     Text(entry.date.formatted(Calendar.current.isDateInToday(entry.date)
@@ -786,6 +902,7 @@ struct BriefingRow: View {
             .help("Öffnen, um es abzuspielen · Rechtsklick für die Datei")
             .contextMenu {
                 Button("Teilen (mit Ton) …") { Briefing.shared.share(item.path) }
+                Button("Als Video fürs Handy …") { Briefing.shared.share(item.path, as: .video) }
                 Button("Im Finder zeigen") { Briefing.shared.reveal(item.path) }
                 Button("Im Browser öffnen") { Briefing.shared.openInBrowser(item.path) }
             }
