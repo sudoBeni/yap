@@ -60,7 +60,9 @@ Claude Code ──hook──▶ Yap hook ──events.jsonl──▶ Yap.app ─
 | ? beside a project | the big notch on Offen, only that project: questions first, by session, filters for questions, todos and project; items over a week old fold away |
 | "Alles öffnen" | the big notch over most of the screen: Neu, Offen, Briefings, Verlauf, projects, player; esc closes it, playing goes on |
 | a show: line / a bot's picture | shown big above the text while its line is spoken (a table of the reply, a picture or PDF); a bot's picture is announced ("Dazu ein Bild: …") |
+| under the text | what the reply holds: files it names (click opens), quoted drafts and code (fold out, copy), tables, and "Ganze Antwort", the reply as written |
 | while reading | the controls sit beside the notch (back, play, forward · focus, speed), a thin progress line under it |
+| the handle under the text | a click folds it into the notch (also under the big notch); dragging it moves the reading to a card of its own, kept there for the next time; let go at the notch, or ⤒, and it docks again. A click on the notch folds the card in and out, a shape flying between the two |
 | ⌥⇧R | read the marked text |
 | ⌥⇧Space | pause / resume, hear a finished summary again |
 | ⌥⇧← / ⌥⇧→ | previous / next sentence |
@@ -100,6 +102,7 @@ Developer checks:
 | `Reply.swift` | the reply format (and Yappy's) |
 | `Items.swift`, `ItemFile.swift` | open items: take, answer, send |
 | `History.swift` | every summary, heard or not yet |
+| `FloatCard.swift` | the reading dragged away from the notch, and the flight between them |
 | `Orca.swift`, `Projects.swift`, `Bots.swift` | `orca agent send / show`, Orca's project looks, Orca bots |
 | `Reader.swift` | reading aloud, queue, word timing |
 | `Island.swift`, `IslandViews.swift`, `BigView.swift`, `Focus.swift`, `Design.swift` | the notch window, its small and big views, focus mode |

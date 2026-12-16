@@ -78,6 +78,16 @@ enum Snapshot {
         Reader.shared.preview(.init(kind: .summary, text: said, session: session, visuals: [shown]),
                               sentence: line, word: (said as NSString).range(of: "grösste"), progress: 0.6)
         render(ReadingView(), width: Island.readingWidth, to: folder + "/reading-visual.png")
+        // What a reply holds besides what is said: files, a drafted text, the whole reply.
+        let reply = "Die Datenanfrage ist fertig: `/Applications/Yap.app` und `/Users`.\n\nDie Nachricht:\n\n> **Betreff:** Daten für die BAA\n>\n> Hallo Anna\n>\n> Der Prototyp läuft. Für den nächsten Schritt bräuchte ich etwa 100 Aufnahmen mit korrigierten Transkripten, am liebsten per privatem Blob-Container in der Schweiz.\n>\n> Liebe Grüsse"
+        let held = Attachment.find(in: reply, cwd: "/")
+        Reader.shared.preview(.init(kind: .summary, text: said, session: session, body: reply, attachments: held),
+                              sentence: line, word: (said as NSString).range(of: "grösste"), progress: 0.6)
+        render(ReadingView(), width: Island.readingWidth, to: folder + "/reading-attachments.png")
+        // Dragged away from the notch: the reading as a card of its own.
+        render(FloatView().fixedSize(), width: Island.readingWidth, to: folder + "/float.png", plain: true)
+        render(AttachmentsBar(attachments: held, body: reply, open: held.first { $0.title == "Die Nachricht" }?.id).padding(18),
+               width: Island.readingWidth, to: folder + "/attachments-open.png")
         render(FocusWordView(text: text, word: ns.range(of: "gruppiert"), sentence: ns.range(of: "Ich habe die Liste nach Datum gruppiert und leere Runden vorerst grau gelassen."),
                              width: Island.menuWidth - 40, maxSize: 30).padding(20), width: Island.menuWidth, to: folder + "/focus.png")
         let big: [(Island.Page, String)] = [(.new, "big-new"), (.open, "big-open"), (.project("/x/beerapp"), "big-project"),
@@ -90,10 +100,10 @@ enum Snapshot {
         exit(0)
     }
 
-    private static func render<V: View>(_ view: V, width: CGFloat, to path: String) {
+    private static func render<V: View>(_ view: V, width: CGFloat, to path: String, plain: Bool = false) {
         let ear: CGFloat = 14
         let reading = V.self == ReadingView.self
-        let root = VStack(spacing: 0) {
+        let root = plain ? AnyView(view.padding(30).background(Color(white: 0.55)).environment(\.colorScheme, .dark).tint(.accent)) : AnyView(VStack(spacing: 0) {
             HStack {
                 if reading {
                     NotchControls.Left()
@@ -114,7 +124,7 @@ enum Snapshot {
         .padding(20)
         .background(Color(white: 0.55))
         .environment(\.colorScheme, .dark)
-        .tint(.accent)
+        .tint(.accent))
 
         let host = NSHostingView(rootView: root)
         host.appearance = NSAppearance(named: .darkAqua)

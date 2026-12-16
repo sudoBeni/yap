@@ -26,15 +26,28 @@ final class Island: ObservableObject {
         case project(String)
     }
 
-    @Published private(set) var shown = false
-    @Published private(set) var reading = false
+    @Published private(set) var shown = false { didSet { FloatCard.shared.sync() } }
+    @Published private(set) var reading = false { didSet { FloatCard.shared.sync() } }
     /// While reading: the text is showing, not just the pill.
-    @Published var expanded = true
+    @Published var expanded = true { didSet { FloatCard.shared.sync() } }
+    /// The reading was dragged away from the notch: its card's top-left corner
+    /// on the screen. Nil: it folds out under the notch.
+    @Published var floatOrigin: CGPoint? = Island.savedFloatOrigin {
+        didSet {
+            if let floatOrigin {
+                UserDefaults.standard.set([floatOrigin.x, floatOrigin.y], forKey: "floatOrigin")
+            } else {
+                UserDefaults.standard.removeObject(forKey: "floatOrigin")
+            }
+            FloatCard.shared.sync()
+        }
+    }
+    var detached: Bool { floatOrigin != nil }
     @Published var menuOpen = false { didSet { if !menuOpen { endKeyboardOpen() } } }
     /// Size of the notch (or the stand-in for one).
     @Published private(set) var notch = CGSize(width: 190, height: 32)
     /// The big island is open, on this page.
-    @Published private(set) var page: Page?
+    @Published private(set) var page: Page? { didSet { FloatCard.shared.sync() } }
     /// Size of the big island on this screen.
     @Published private(set) var bigSize = CGSize(width: 1200, height: 760)
     var isBig: Bool { page != nil }
@@ -83,13 +96,26 @@ final class Island: ObservableObject {
 
     /// The pointer is on the island, or you are typing in it: don't fold it away.
     var isBusy: Bool {
-        if containsPointer { return true }
+        if containsPointer || FloatCard.shared.containsPointer || FloatCard.shared.dragging { return true }
         guard let panel, panel.isKeyWindow else { return false }
         return panel.firstResponder is NSTextView
     }
 
     /// The menu can open: nothing is being read, or the reading is folded away.
-    var menuAvailable: Bool { page == nil && (!reading || !expanded) }
+    /// The notch stays home: with the reading moved away, its menu still opens there.
+    var menuAvailable: Bool { page == nil && (!reading || !expanded || detached) }
+
+    private static var savedFloatOrigin: CGPoint? {
+        guard let pair = UserDefaults.standard.array(forKey: "floatOrigin") as? [Double], pair.count == 2 else { return nil }
+        return CGPoint(x: pair[0], y: pair[1])
+    }
+
+    /// The notch on the screen, where the floating reading flies from and to.
+    var notchRect: CGRect {
+        guard let screen = Self.screen else { return .zero }
+        return CGRect(x: screen.frame.midX - notch.width / 2, y: screen.frame.maxY - notch.height,
+                      width: notch.width, height: notch.height)
+    }
 
     // MARK: Big
 
@@ -139,7 +165,7 @@ final class Island: ObservableObject {
     func toggleMenuFromKeyboard() {
         if isBig { return closeBig() }
         if menuOpen { return menuOpen = false }
-        if reading && expanded { return toggleExpanded() }
+        if reading && expanded && !detached { return toggleExpanded() }
         hoverTimer?.invalidate()
         hoverTimer = nil
         openedByKey = true
@@ -160,6 +186,7 @@ final class Island: ObservableObject {
 
     /// Lets the panel take typing (an answer, a comment).
     func focus() {
+        if FloatCard.shared.focus() { return }
         panel?.makeKey()
     }
 
@@ -217,7 +244,7 @@ final class Island: ObservableObject {
     }
 
     private func updateMouse() {
-        guard let panel else { return }
+        guard let panel, !FloatCard.shared.dragging else { return }
         let inside = containsPointer
         if panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
         if isBig { return }
@@ -304,9 +331,18 @@ private struct IslandView: View {
                 if island.isBig {
                     BigView()
                         .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+                    FoldHandle(draggable: false) { island.closeBig() }
+                        .padding(.bottom, 2)
+                        .transition(.opacity)
                 } else if showsReading {
-                    ReadingView()
-                        .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .top)))
+                    VStack(spacing: 0) {
+                        ReadingView()
+                        // Click to fold, drag to put the reading somewhere else.
+                        FoldHandle(draggable: true) { island.toggleExpanded() }
+                            .padding(.top, -12)
+                            .padding(.bottom, 4)
+                    }
+                    .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .top)))
                 } else if showsMenu {
                     MenuView()
                         .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .top)))
@@ -329,6 +365,7 @@ private struct IslandView: View {
         .animation(spring, value: island.reading)
         .animation(spring, value: island.shown)
         .animation(spring, value: island.isBig)
+        .animation(spring, value: island.detached)
         .environment(\.colorScheme, .dark)
         .tint(.accent)
     }
@@ -338,7 +375,7 @@ private struct IslandView: View {
             && reader.isActive && !reader.chunkText.isEmpty
     }
 
-    private var showsReading: Bool { island.reading && island.expanded && !island.isBig }
+    private var showsReading: Bool { island.reading && island.expanded && !island.isBig && !island.detached }
     private var showsMenu: Bool { island.menuOpen && island.menuAvailable }
     private var open: Bool { island.shown && (showsReading || showsMenu || island.isBig) }
 
@@ -386,7 +423,7 @@ private struct IslandView: View {
     }
 
     @ViewBuilder private var status: some View {
-        if island.isBig || (island.reading && island.expanded) {
+        if island.isBig || (island.reading && island.expanded && !island.detached) {
             Image(systemName: "chevron.compact.up").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white.opacity(0.4))
         } else if reader.isLoading {
             ProgressView().controlSize(.mini)
