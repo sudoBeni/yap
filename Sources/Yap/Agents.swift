@@ -258,7 +258,8 @@ final class Agents: ObservableObject {
         // Kept even when muted: it waits in the menu as unheard.
         // What to show while it speaks: pictures it names, tables from the reply above the block.
         let body = Reply.strip(text)
-        let visuals = reply.shows.compactMap { Visual.resolve($0.target, caption: $0.caption, in: body, range: $0.range) }
+        let visuals = Visual.linked(reply.shows.compactMap { Visual.resolve($0.target, caption: $0.caption, in: body, range: $0.range) },
+                                    textLength: (reply.say as NSString).length)
         // The reply as written, when there is more to it than was said: shown in Yap, no need for the chat.
         let whole = body.isEmpty || body == reply.say ? nil : body
         let entry = reply.say.isEmpty ? nil

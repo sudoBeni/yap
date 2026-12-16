@@ -61,11 +61,15 @@ enum Developer {
         if let title = reply.title { print("title: \(title)") }
         print("say: \(reply.say)")
         let body = Reply.strip(text)
-        for show in reply.shows {
-            let line = (reply.say as NSString).substring(with: show.range)
-            let visual = Visual.resolve(show.target, caption: show.caption, in: body, range: show.range)
-            print("show \(show.target) -> \(visual.map { "\($0.kind) " + $0.source.prefix(60).replacingOccurrences(of: "\n", with: "⏎") } ?? "unresolved") :: \(show.caption ?? "")")
-            print("   while: \(line)")
+        for show in reply.shows where Visual.resolve(show.target, caption: show.caption, in: body, range: show.range) == nil {
+            print("show \(show.target) -> unresolved")
+        }
+        let resolved = reply.shows.compactMap { Visual.resolve($0.target, caption: $0.caption, in: body, range: $0.range) }
+        for visual in Visual.linked(resolved, textLength: (reply.say as NSString).length) {
+            let line = (reply.say as NSString).substring(with: visual.range)
+            let step = visual.step.map { " step \($0)" } ?? ""
+            print("show \(visual.kind)\(step): \(visual.source.prefix(70).replacingOccurrences(of: "\n", with: "⏎")) :: \(visual.caption ?? "")")
+            print("   while: \(line.replacingOccurrences(of: "\n", with: " ⏎ "))")
         }
         if let brief = reply.brief { print("brief: \(brief)") }
         for item in Attachment.find(in: body, cwd: FileManager.default.currentDirectoryPath) {

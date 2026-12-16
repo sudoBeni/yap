@@ -322,11 +322,26 @@ private struct IslandView: View {
                 band
                 if showsTicker {
                     // Folded while reading, in focus mode: the spoken word runs along under the notch, small.
-                    FocusReading(width: island.notch.width + 2 * side - 24, maxSize: 12, compact: true)
+                    FocusReading(width: width - 24, maxSize: 12, compact: true)
                         .padding(.bottom, 7)
                         .contentShape(Rectangle())
                         .onTapGesture { island.toggleExpanded() }
                         .transition(.opacity)
+                    // What the spoken line points at, under the word, so the word stays where it is.
+                    if let visual = reader.visual {
+                        VisualStage(visual: visual, maxHeight: 200)
+                            .id(visual.id)
+                            .padding(.horizontal, 12)
+                            .padding(.bottom, 10)
+                            .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
+                    }
+                    if let reading = reader.current, !reading.attachments.isEmpty {
+                        AttachmentsBar(attachments: reading.attachments, body: reading.body)
+                            .id(reading.historyID?.uuidString ?? reading.text)
+                            .padding(.horizontal, 12)
+                            .padding(.bottom, 10)
+                            .transition(.opacity)
+                    }
                 }
                 if island.isBig {
                     BigView()
@@ -366,6 +381,7 @@ private struct IslandView: View {
         .animation(spring, value: island.shown)
         .animation(spring, value: island.isBig)
         .animation(spring, value: island.detached)
+        .animation(spring, value: reader.visual?.id)
         .environment(\.colorScheme, .dark)
         .tint(.accent)
     }
@@ -384,6 +400,8 @@ private struct IslandView: View {
         if island.isBig { return island.bigSize.width }
         if showsReading { return Island.readingWidth }
         if showsMenu { return Island.menuWidth }
+        // Folded in focus mode, with a picture, a table or files to show: room for them under the word.
+        if showsTicker && (reader.visual != nil || !(reader.current?.attachments.isEmpty ?? true)) { return 420 }
         return island.notch.width + 2 * side
     }
 

@@ -66,13 +66,12 @@ struct ReadingView: View {
             if !reader.waiting.isEmpty { InboxStrip() }
             if let message = reader.message { Notice(text: message) }
             if Self.hasControls {
-                if let visual = reader.visual {
-                    VisualStage(visual: visual)
-                        .id(visual.id)
-                        .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
-                }
-                if Settings.shared.focusMode && reader.isActive {
+                // In focus mode the word keeps its spot: what it points at goes under it.
+                let focus = Settings.shared.focusMode && reader.isActive
+                if !focus, let visual = reader.visual { stage(visual) }
+                if focus {
                     FocusReading(width: Island.readingWidth - 36).frame(maxWidth: .infinity)
+                    if let visual = reader.visual { stage(visual) }
                 } else {
                     ReadingPreview()
                 }
@@ -94,6 +93,12 @@ struct ReadingView: View {
         .padding(.bottom, 18)
         .frame(width: Island.readingWidth)
         .animation(.easeInOut(duration: 0.28), value: reader.visual?.id)
+    }
+
+    private func stage(_ visual: Visual) -> some View {
+        VisualStage(visual: visual)
+            .id(visual.id)
+            .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
     }
 
     /// Something is read (or was, to the end): the text shows, the controls beside the notch.

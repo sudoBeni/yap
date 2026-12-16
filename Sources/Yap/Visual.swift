@@ -5,7 +5,7 @@ import SwiftUI
 /// (a file or a link) or a table from the reply. The session asks for it with a
 /// `show:` line right before that say: line, and refers to it in what it says.
 struct Visual: Codable, Equatable, Identifiable {
-    enum Kind: String, Codable { case image, table }
+    enum Kind: String, Codable { case image, table, diagram }
 
     var kind: Kind
     /// The picture's path or URL, or the table's Markdown.
@@ -14,8 +14,11 @@ struct Visual: Codable, Equatable, Identifiable {
     /// Where in the summary's text the say: line it belongs to sits (UTF-16).
     var start: Int
     var length: Int
+    /// A diagram's part lit up now (from 1); nil shows it whole.
+    var step: Int?
 
-    var id: String { "\(start):\(kind.rawValue):\(source.hashValue)" }
+    /// A diagram keeps its id through its steps, so only the light moves.
+    var id: String { kind == .diagram ? "diagram:\(source.hashValue)" : "\(start):\(kind.rawValue):\(source.hashValue)" }
     var range: NSRange { NSRange(location: start, length: length) }
 
     /// A show: line's target as the agent wrote it, resolved against the reply it came with:
@@ -23,6 +26,14 @@ struct Visual: Codable, Equatable, Identifiable {
     /// path (~ allowed) or http(s) URL. Nil when there is no such table or file.
     static func resolve(_ target: String, caption: String?, in reply: String, range: NSRange) -> Visual? {
         let target = target.trimmingCharacters(in: CharacterSet(charactersIn: " `\"'<>"))
+        // A small diagram Yap draws itself, or the next step of the one before (see `linked`).
+        if Diagram.parse(target) != nil {
+            return Visual(kind: .diagram, source: target, caption: caption, start: range.location, length: range.length)
+        }
+        if let match = target.range(of: #"^(step|schritt)\s*(\d+)$"#, options: [.regularExpression, .caseInsensitive]) {
+            let number = Int(target[match].filter(\.isNumber)) ?? 1
+            return Visual(kind: .diagram, source: "", caption: caption, start: range.location, length: range.length, step: number)
+        }
         if let match = target.range(of: #"^(table|tabelle)\s*#?\s*(\d*)$"#, options: [.regularExpression, .caseInsensitive]) {
             let number = Int(target[match].filter(\.isNumber)) ?? 1
             let tables = Markup(reply).blocks.filter { if case .table = $0.kind { true } else { false } }
@@ -38,6 +49,35 @@ struct Visual: Codable, Equatable, Identifiable {
         return Visual(kind: .image, source: path, caption: caption, start: range.location, length: range.length)
     }
 
+    /// A diagram's steps take its source; a diagram stays up through the say: lines after it
+    /// until something else is shown; with steps to come it starts on the first.
+    static func linked(_ visuals: [Visual], textLength: Int) -> [Visual] {
+        var out: [Visual] = []
+        var diagram: Int?
+        for var visual in visuals {
+            if visual.kind == .diagram && visual.source.isEmpty {
+                guard let index = diagram else { continue }
+                visual.source = out[index].source
+                if visual.caption == nil { visual.caption = out[index].caption }
+                if out[index].step == nil { out[index].step = 1 }
+                let count = Diagram.parse(visual.source)?.count ?? 1
+                visual.step = min(max(visual.step ?? 1, 1), count)
+            }
+            if visual.kind == .diagram {
+                diagram = out.count
+            } else {
+                diagram = nil
+            }
+            out.append(visual)
+        }
+        // A diagram runs on to the next thing shown, or the end.
+        for index in out.indices where out[index].kind == .diagram {
+            let end = index + 1 < out.count ? out[index + 1].start : textLength
+            out[index].length = max(out[index].length, end - out[index].start)
+        }
+        return out
+    }
+
     /// Moved along when something (the "Aus <project>." intro) goes in front of the text.
     func shifted(by offset: Int) -> Visual {
         var copy = self
@@ -49,6 +89,7 @@ struct Visual: Codable, Equatable, Identifiable {
 /// In the reading island, above the text: what is being talked about, big.
 struct VisualStage: View {
     let visual: Visual
+    var maxHeight: CGFloat = 270
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -67,8 +108,12 @@ struct VisualStage: View {
                 MarkupView(markup: Markup(visual.source))
             }
             .scrollIndicators(.never)
-            .frame(maxHeight: 260)
+            .frame(maxHeight: maxHeight - 10)
             .fixedSize(horizontal: false, vertical: true)
+        case .diagram:
+            if let diagram = Diagram.parse(visual.source) {
+                DiagramView(diagram: diagram, step: visual.step)
+            }
         case .image:
             Group {
                 if visual.source.hasPrefix("http") {
@@ -95,7 +140,7 @@ struct VisualStage: View {
 
     private func picture(_ image: Image) -> some View {
         image.resizable().interpolation(.high).scaledToFit()
-            .frame(maxWidth: .infinity, maxHeight: 280)
+            .frame(maxWidth: .infinity, maxHeight: maxHeight)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 

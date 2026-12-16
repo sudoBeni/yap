@@ -599,9 +599,10 @@ final class Reader: ObservableObject {
         sentenceRange = s.spoken
         sourceRange = s.source
         if let visual, visual.id != shownVisual {
-            // Something to look at: folded away, the island opens to show it.
+            // Something to look at: folded away, the island opens to show it
+            // (in focus mode it shows under the word, the island stays as it is).
             shownVisual = visual.id
-            if !Island.shared.expanded && !Island.shared.isBig { Island.shared.toggleExpanded() }
+            if !Settings.shared.focusMode && !Island.shared.expanded && !Island.shared.isBig { Island.shared.toggleExpanded() }
         }
         if let text = current?.text as NSString?, NSMaxRange(s.source) <= text.length,
            NSMaxRange(s.spoken) <= (chunkText as NSString).length {

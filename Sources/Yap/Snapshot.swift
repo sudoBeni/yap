@@ -78,6 +78,23 @@ enum Snapshot {
         Reader.shared.preview(.init(kind: .summary, text: said, session: session, visuals: [shown]),
                               sentence: line, word: (said as NSString).range(of: "grösste"), progress: 0.6)
         render(ReadingView(), width: Island.readingWidth, to: folder + "/reading-visual.png")
+        // Small diagrams a session describes in one line, on their second step.
+        let diagrams = ["flow Formular -> Passwort prüfen -> Token -> Dashboard",
+                        "seq Browser > Server: E-Mail und Passwort; Server > Datenbank: Hash prüfen; Server > Browser: Session-Cookie",
+                        "vs Vorher: jede Anfrage fragt die Datenbank | Nachher: Token im Cookie, keine Abfrage",
+                        "flow Hook schreibt ins Postfach -> Yap liest die Antwort -> Block wird geparst -> Stimme spricht -> Punkte landen im Menü"]
+        render(VStack(spacing: 22) {
+            ForEach(diagrams, id: \.self) { source in
+                VisualStage(visual: Visual(kind: .diagram, source: source, caption: nil, start: 0, length: 1, step: 2))
+            }
+        }.padding(18), width: Island.readingWidth, to: folder + "/diagrams.png")
+        // Folded in focus mode: the word runs under the notch, the table under it.
+        if let visual = Reader.shared.visual {
+            render(VStack(spacing: 0) {
+                FocusReading(width: 396, maxSize: 12, compact: true).padding(.bottom, 7)
+                VisualStage(visual: visual, maxHeight: 200).padding(.horizontal, 12).padding(.bottom, 10)
+            }, width: 420, to: folder + "/focus-ticker.png")
+        }
         // What a reply holds besides what is said: files, a drafted text, the whole reply.
         let reply = "Die Datenanfrage ist fertig: `/Applications/Yap.app` und `/Users`.\n\nDie Nachricht:\n\n> **Betreff:** Daten für die BAA\n>\n> Hallo Anna\n>\n> Der Prototyp läuft. Für den nächsten Schritt bräuchte ich etwa 100 Aufnahmen mit korrigierten Transkripten, am liebsten per privatem Blob-Container in der Schweiz.\n>\n> Liebe Grüsse"
         let held = Attachment.find(in: reply, cwd: "/")
