@@ -109,6 +109,10 @@ enum Hook {
         that line ("wie in der Tabelle zu sehen …", "hier im Screenshot …"), naming only what matters in it. \
         Lists in say: as you would say them ("zwei Dinge: erstens …, und zweitens …").
 
+        Yap also shows what your reply holds, so the user needn't open the chat: files you name by path (write \
+        them absolute) become buttons that open them, quoted drafts and code blocks fold out to copy, tables \
+        show as tables. Put a text meant for the user to send or paste in a quote block.
+
         title: names the reply in Yap's list of what you told the user, in the user's language: the topic, not \
         "Zusammenfassung" or "Fertig".
 

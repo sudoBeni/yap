@@ -35,6 +35,9 @@ final class Reader: ObservableObject {
         var historyID: UUID?
         /// Pictures and tables to show while parts of it are spoken; ranges in the text without the intro.
         var visuals: [Visual] = []
+        /// The whole reply, and what it holds (files, texts, tables), to look at without the chat.
+        var body: String?
+        var attachments: [Attachment] = []
 
         /// The project it comes from (a bot counts as its own): readings are kept apart by it.
         var project: String? { session.map { $0.bot?.folder ?? $0.root } }
@@ -123,10 +126,11 @@ final class Reader: ObservableObject {
     /// An agent's summary at the end of a reply. Step messages still waiting
     /// are dropped: the summary covers them.
     func announce(_ text: String, session: Session, items: [UUID], closed: [UUID], history: UUID? = nil,
-                  visuals: [Visual] = []) {
+                  visuals: [Visual] = [], body: String? = nil) {
         queue.removeAll { if case .along = $0.kind, $0.session?.id == session.id { true } else { false } }
         let reading = Reading(kind: .summary, text: text, session: session, items: items, closed: closed, historyID: history,
-                              visuals: visuals)
+                              visuals: visuals, body: body,
+                              attachments: Attachment.of(body: body, spoken: text, bot: session.bot != nil, cwd: session.cwd))
         // The summary takes over from a step of the same session; another session's waits its turn.
         if case .along = current?.kind, isActive, current?.session?.id == session.id {
             return start(reading)
@@ -237,8 +241,10 @@ final class Reader: ObservableObject {
     }
 
     private func reading(_ entry: History.Entry) -> Reading {
-        Reading(kind: .summary, text: entry.text, session: History.shared.session(entry), historyID: entry.id,
-                visuals: entry.visuals ?? [])
+        let session = History.shared.session(entry)
+        return Reading(kind: .summary, text: entry.text, session: session, historyID: entry.id,
+                       visuals: entry.visuals ?? [], body: entry.body,
+                       attachments: Attachment.of(body: entry.body, spoken: entry.text, bot: session.bot != nil, cwd: entry.cwd))
     }
 
     /// Readings you picked, now, one after the other. What was being read goes back to the

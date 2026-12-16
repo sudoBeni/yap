@@ -21,6 +21,8 @@ final class History: ObservableObject {
         var headline: String?
         /// What it showed while it spoke (see `Visual`).
         var visuals: [Visual]?
+        /// The whole reply as written (without its Yap block), when it says more than `text`.
+        var body: String?
     }
 
     @Published private(set) var entries: [Entry] = []
@@ -44,9 +46,11 @@ final class History: ObservableObject {
 
     /// A new summary; returns its id, so the reading can mark it heard.
     @discardableResult
-    func record(_ text: String, session: Session, headline: String? = nil, visuals: [Visual] = []) -> UUID {
+    func record(_ text: String, session: Session, headline: String? = nil, visuals: [Visual] = [],
+                body: String? = nil) -> UUID {
         let entry = Entry(date: Date(), root: session.root, cwd: session.cwd, sessionID: session.id,
-                          title: session.title, text: text, headline: headline, visuals: visuals.isEmpty ? nil : visuals)
+                          title: session.title, text: text, headline: headline, visuals: visuals.isEmpty ? nil : visuals,
+                          body: body)
         entries.append(entry)
         save()
         return entry.id

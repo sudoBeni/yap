@@ -77,6 +77,10 @@ struct ReadingView: View {
                     ReadingPreview()
                 }
             }
+            if let reading = reader.current, reading.body != nil || !reading.attachments.isEmpty {
+                AttachmentsBar(attachments: reading.attachments, body: reading.body)
+                    .id(reading.historyID?.uuidString ?? reading.text)
+            }
             if let reading = reader.current {
                 if reading.kind == .summary, !(reading.items.isEmpty && reading.closed.isEmpty) {
                     ReadingItemsCard(reading: reading)

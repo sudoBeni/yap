@@ -68,6 +68,13 @@ enum Developer {
             print("   while: \(line)")
         }
         if let brief = reply.brief { print("brief: \(brief)") }
+        for item in Attachment.find(in: body, cwd: FileManager.default.currentDirectoryPath) {
+            switch item.kind {
+            case .file(let path): print("attach file: \(item.title)  (\(path))")
+            case .text(let text, let code): print("attach \(code ? "code" : "text"): \(item.title)  [\(text.count) chars] \(text.prefix(50).replacingOccurrences(of: "\n", with: "⏎"))")
+            case .table: print("attach table: \(item.title)")
+            }
+        }
         for item in reply.items { print("\(item.kind): \(item.title)\(item.detail.map { " :: " + $0 } ?? "")") }
         for done in reply.done { print("done: \(done.ref ?? "-") \(done.title) :: \(done.note ?? "")") }
         exit(0)
