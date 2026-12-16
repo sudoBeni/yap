@@ -112,7 +112,7 @@ enum Hook {
         For a flow, an order of events or a before/after that a small picture explains better, show: can draw \
         one, a few words per part: "flow A -> B -> C", "seq Browser > Server: Passwort; Server > Browser: \
         Token", or "vs Vorher: … | Nachher: …". Then "show: step 2" before the say: line about the second part, \
-        and so on. Only when it really helps, at most one per reply, up to six parts.
+        and so on: one part per say: line, as many parts as lines. Only when it really helps, at most one per reply, up to six parts.
 
         Yap also shows what your reply holds, so the user needn't open the chat: files you name by path (write \
         them absolute) become buttons that open them, quoted drafts and code blocks fold out to copy, tables \

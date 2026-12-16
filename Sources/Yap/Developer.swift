@@ -67,7 +67,7 @@ enum Developer {
         let resolved = reply.shows.compactMap { Visual.resolve($0.target, caption: $0.caption, in: body, range: $0.range) }
         for visual in Visual.linked(resolved, textLength: (reply.say as NSString).length) {
             let line = (reply.say as NSString).substring(with: visual.range)
-            let step = visual.step.map { " step \($0)" } ?? ""
+            let step = visual.step.map { s in " step \(visual.from.map { "\($0)-" } ?? "")\(s)" } ?? ""
             print("show \(visual.kind)\(step): \(visual.source.prefix(70).replacingOccurrences(of: "\n", with: "⏎")) :: \(visual.caption ?? "")")
             print("   while: \(line.replacingOccurrences(of: "\n", with: " ⏎ "))")
         }

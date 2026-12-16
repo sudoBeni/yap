@@ -16,6 +16,8 @@ struct Visual: Codable, Equatable, Identifiable {
     var length: Int
     /// A diagram's part lit up now (from 1); nil shows it whole.
     var step: Int?
+    /// The first part lit with `step`, when one line is about several.
+    var from: Int?
 
     /// A diagram keeps its id through its steps, so only the light moves.
     var id: String { kind == .diagram ? "diagram:\(source.hashValue)" : "\(start):\(kind.rawValue):\(source.hashValue)" }
@@ -54,19 +56,32 @@ struct Visual: Codable, Equatable, Identifiable {
     static func linked(_ visuals: [Visual], textLength: Int) -> [Visual] {
         var out: [Visual] = []
         var diagram: Int?
+        var last: Int?
         for var visual in visuals {
             if visual.kind == .diagram && visual.source.isEmpty {
                 guard let index = diagram else { continue }
-                visual.source = out[index].source
-                if visual.caption == nil { visual.caption = out[index].caption }
-                if out[index].step == nil { out[index].step = 1 }
-                let count = Diagram.parse(visual.source)?.count ?? 1
-                visual.step = min(max(visual.step ?? 1, 1), count)
-            }
-            if visual.kind == .diagram {
+                let first = out[index]
+                visual.source = first.source
+                if visual.caption == nil { visual.caption = first.caption }
+                let count = Diagram.parse(first.source)?.count ?? 1
+                let step = min(max(visual.step ?? 1, 1), count)
+                visual.step = step
+                if let previous = last {
+                    // Jumping ahead lights what lies between too; going back, just that part.
+                    visual.from = step > previous ? previous + 1 : step
+                } else {
+                    // The diagram's own line covers everything before the first step.
+                    out[index].step = max(step - 1, 1)
+                    out[index].from = 1
+                    visual.from = step > 1 ? step : 1
+                }
+                last = step
+            } else if visual.kind == .diagram {
                 diagram = out.count
+                last = nil
             } else {
                 diagram = nil
+                last = nil
             }
             out.append(visual)
         }
@@ -112,7 +127,7 @@ struct VisualStage: View {
             .fixedSize(horizontal: false, vertical: true)
         case .diagram:
             if let diagram = Diagram.parse(visual.source) {
-                DiagramView(diagram: diagram, step: visual.step)
+                DiagramView(diagram: diagram, step: visual.step, from: visual.from)
             }
         case .image:
             Group {

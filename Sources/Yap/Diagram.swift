@@ -7,7 +7,8 @@ import SwiftUI
 ///     show: seq Browser > Server: Passwort; Server > Datenbank: Hash prüfen; Server > Browser: Cookie
 ///     show: vs Vorher: jede Anfrage fragt die DB | Nachher: Token im Cookie
 ///
-/// Later `show: step 2` lines light up its parts one by one, with what is said.
+/// Later `show: step 2` lines light up its parts with what is said; a line that jumps
+/// ahead (step 1, then step 3) lights all the parts it passes.
 struct Diagram: Equatable {
     enum Kind: String { case flow, seq, vs }
     struct Message: Equatable { var from: Int; var to: Int; var label: String }
@@ -87,9 +88,11 @@ private enum PartState {
     /// No steps: everything plain.
     case plain, done, now, coming
 
-    init(_ index: Int, step: Int?) {
+    /// Parts `from` through `step` are lit: what the line being spoken is about.
+    init(_ index: Int, step: Int?, from: Int?) {
         guard let step else { self = .plain; return }
-        self = index + 1 < step ? .done : index + 1 == step ? .now : .coming
+        let part = index + 1, first = min(from ?? step, step)
+        self = part < first ? .done : part <= step ? .now : .coming
     }
 
     var text: Color {
@@ -123,6 +126,8 @@ struct DiagramView: View {
     let diagram: Diagram
     /// The part lit up now (from 1); nil shows all alike.
     let step: Int?
+    /// The first part lit with it, when one line is about several.
+    var from: Int? = nil
 
     var body: some View {
         Group {
@@ -133,6 +138,7 @@ struct DiagramView: View {
             }
         }
         .animation(.spring(response: 0.45, dampingFraction: 0.82), value: step)
+        .animation(.spring(response: 0.45, dampingFraction: 0.82), value: from)
     }
 
     // MARK: flow
@@ -144,16 +150,16 @@ struct DiagramView: View {
             if across {
                 HStack(spacing: 6) {
                     ForEach(Array(diagram.parts.enumerated()), id: \.offset) { index, part in
-                        if index > 0 { arrow(PartState(index, step: step), vertical: false) }
-                        node(part, PartState(index, step: step))
+                        if index > 0 { arrow(PartState(index, step: step, from: from), vertical: false) }
+                        node(part, PartState(index, step: step, from: from))
                     }
                 }
                 .frame(maxWidth: .infinity)
             } else {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(Array(diagram.parts.enumerated()), id: \.offset) { index, part in
-                        if index > 0 { arrow(PartState(index, step: step), vertical: true).padding(.leading, 14) }
-                        node(part, PartState(index, step: step), number: index + 1)
+                        if index > 0 { arrow(PartState(index, step: step, from: from), vertical: true).padding(.leading, 14) }
+                        node(part, PartState(index, step: step, from: from))
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -203,7 +209,7 @@ struct DiagramView: View {
             }
             .padding(.bottom, 4)
             ForEach(Array(diagram.messages.enumerated()), id: \.offset) { index, message in
-                MessageRow(message: message, actors: actors.count, state: PartState(index, step: step))
+                MessageRow(message: message, actors: actors.count, state: PartState(index, step: step, from: from))
             }
         }
         .padding(.vertical, 4)
@@ -256,7 +262,7 @@ struct DiagramView: View {
     private var versus: some View {
         HStack(alignment: .top, spacing: 8) {
             ForEach(Array(diagram.parts.enumerated()), id: \.offset) { index, title in
-                let state = PartState(index, step: step)
+                let state = PartState(index, step: step, from: from)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title).font(.system(size: 11, weight: .bold)).textCase(.uppercase)
                         .foregroundStyle(state == .now ? Color.black.opacity(0.65) : .white.opacity(0.5))
