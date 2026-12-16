@@ -238,11 +238,12 @@ final class Agents: ObservableObject {
             let (items, closed) = Reply.parse(text).map { Items.shared.take($0, from: session) } ?? ([], [])
             // A bot shows its briefing only in its chat (::orca-visual): Yap opens and keeps it too.
             if let page = Briefing.visualPage(in: text) { Briefing.shared.present(page, session: session) }
-            let spoken = Bot.readable(text)
+            let (spoken, visuals) = Bot.narrated(text, cwd: session.cwd)
             guard !spoken.isEmpty else { return }
-            let entry = History.shared.record(spoken, session: session)
+            let entry = History.shared.record(spoken, session: session, visuals: visuals)
             guard Settings.shared.announce else { return }
-            Reader.shared.announce(spoken, session: session, items: items.map(\.id), closed: closed.map(\.id), history: entry)
+            Reader.shared.announce(spoken, session: session, items: items.map(\.id), closed: closed.map(\.id), history: entry,
+                                   visuals: visuals)
             return
         }
         guard let reply = Reply.parse(text) else { return }
@@ -255,9 +256,14 @@ final class Agents: ObservableObject {
             Briefing.shared.present(page, session: session)
         }
         // Kept even when muted: it waits in the menu as unheard.
-        let entry = reply.say.isEmpty ? nil : History.shared.record(reply.say, session: session, headline: reply.title)
+        // What to show while it speaks: pictures it names, tables from the reply above the block.
+        let body = Reply.strip(text)
+        let visuals = reply.shows.compactMap { Visual.resolve($0.target, caption: $0.caption, in: body, range: $0.range) }
+        let entry = reply.say.isEmpty ? nil
+            : History.shared.record(reply.say, session: session, headline: reply.title, visuals: visuals)
         guard Settings.shared.announce else { return }
-        Reader.shared.announce(reply.say, session: session, items: items.map(\.id), closed: closed.map(\.id), history: entry)
+        Reader.shared.announce(reply.say, session: session, items: items.map(\.id), closed: closed.map(\.id), history: entry,
+                               visuals: visuals)
     }
 
     // MARK: Reading along

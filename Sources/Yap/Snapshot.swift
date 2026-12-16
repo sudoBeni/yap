@@ -70,6 +70,14 @@ enum Snapshot {
         Reader.shared.preview(.init(kind: .summary, text: wide, session: session),
                               sentence: (wide as NSString).range(of: "| 2 | Sara"), word: NSRange(location: NSNotFound, length: 0), progress: 0.5)
         render(ReadingView(), width: Island.readingWidth, to: folder + "/reading-wide.png")
+        // A summary showing a table from its reply while one of its lines is spoken.
+        let said = "Du wolltest wissen, welche Rechnungen offen sind.\n\nWie in der Tabelle zu sehen, ist SVRI die grösste und schon überfällig."
+        let line = (said as NSString).range(of: "Wie in der Tabelle zu sehen, ist SVRI die grösste und schon überfällig.")
+        let shown = Visual(kind: .table, source: "| Rechnung | Betrag | Fällig |\n|---|---:|---|\n| SVRI 2627020 | 10'910.00 | 06.12. |\n| Swiss Volley 144483 | 6'750.00 | 17.12. |",
+                           caption: "Die offenen Rechnungen", start: line.location, length: line.length)
+        Reader.shared.preview(.init(kind: .summary, text: said, session: session, visuals: [shown]),
+                              sentence: line, word: (said as NSString).range(of: "grösste"), progress: 0.6)
+        render(ReadingView(), width: Island.readingWidth, to: folder + "/reading-visual.png")
         render(FocusWordView(text: text, word: ns.range(of: "gruppiert"), sentence: ns.range(of: "Ich habe die Liste nach Datum gruppiert und leere Runden vorerst grau gelassen."),
                              width: Island.menuWidth - 40, maxSize: 30).padding(20), width: Island.menuWidth, to: folder + "/focus.png")
         let big: [(Island.Page, String)] = [(.new, "big-new"), (.open, "big-open"), (.project("/x/beerapp"), "big-project"),

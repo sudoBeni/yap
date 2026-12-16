@@ -102,6 +102,13 @@ enum Hook {
         nothing is open. Items already in the open list below stay open on their own: don't list them again. \
         The part after :: is shown on request, so make it enough to decide or act without scrolling back.
 
+        show: optional, a line of its own right before a say: line: what Yap shows in the notch while that \
+        say: line is spoken. An absolute path to a picture or PDF (a screenshot, a chart), an image URL, or \
+        "table 2" for the second table of your reply above the block; after :: what it shows. Use it when a \
+        picture or table says it better than words, split say: into several lines around it, and refer to it in \
+        that line ("wie in der Tabelle zu sehen …", "hier im Screenshot …"), naming only what matters in it. \
+        Lists in say: as you would say them ("zwei Dinge: erstens …, und zweitens …").
+
         title: names the reply in Yap's list of what you told the user, in the user's language: the topic, not \
         "Zusammenfassung" or "Fertig".
 

@@ -33,6 +33,8 @@ final class Reader: ObservableObject {
         var introLength = 0
         /// A summary's entry in the history; read to the end, it counts as heard.
         var historyID: UUID?
+        /// Pictures and tables to show while parts of it are spoken; ranges in the text without the intro.
+        var visuals: [Visual] = []
 
         /// The project it comes from (a bot counts as its own): readings are kept apart by it.
         var project: String? { session.map { $0.bot?.folder ?? $0.root } }
@@ -60,6 +62,13 @@ final class Reader: ObservableObject {
     @Published private(set) var markup: Markup?
     /// Where the spoken sentence (a table row, a list item) and word sit in the reading's text.
     @Published private(set) var sourceRange: NSRange?
+    /// What the sentence being spoken shows, if anything: a picture or table, big above the text.
+    var visual: Visual? {
+        guard let reading = current, !reading.visuals.isEmpty, isActive, let source = sourceRange else { return nil }
+        let at = source.location - reading.introLength
+        return reading.visuals.first { NSLocationInRange(at, $0.range) }
+    }
+    private var shownVisual: String?
     @Published private(set) var sourceWord: NSRange?
     /// The spoken sentence is the text as written, so a word maps one to one.
     private var sourceMatches = false
@@ -113,9 +122,11 @@ final class Reader: ObservableObject {
 
     /// An agent's summary at the end of a reply. Step messages still waiting
     /// are dropped: the summary covers them.
-    func announce(_ text: String, session: Session, items: [UUID], closed: [UUID], history: UUID? = nil) {
+    func announce(_ text: String, session: Session, items: [UUID], closed: [UUID], history: UUID? = nil,
+                  visuals: [Visual] = []) {
         queue.removeAll { if case .along = $0.kind, $0.session?.id == session.id { true } else { false } }
-        let reading = Reading(kind: .summary, text: text, session: session, items: items, closed: closed, historyID: history)
+        let reading = Reading(kind: .summary, text: text, session: session, items: items, closed: closed, historyID: history,
+                              visuals: visuals)
         // The summary takes over from a step of the same session; another session's waits its turn.
         if case .along = current?.kind, isActive, current?.session?.id == session.id {
             return start(reading)
@@ -226,7 +237,8 @@ final class Reader: ObservableObject {
     }
 
     private func reading(_ entry: History.Entry) -> Reading {
-        Reading(kind: .summary, text: entry.text, session: History.shared.session(entry), historyID: entry.id)
+        Reading(kind: .summary, text: entry.text, session: History.shared.session(entry), historyID: entry.id,
+                visuals: entry.visuals ?? [])
     }
 
     /// Readings you picked, now, one after the other. What was being read goes back to the
@@ -271,6 +283,7 @@ final class Reader: ObservableObject {
             lastProject = project
         }
         current = reading
+        shownVisual = nil
         markup = Markup(reading.text, from: reading.introLength)
         let isSummary = reading.kind == .summary
         let engine = Settings.shared.makeEngine(rewrite: reading.kind == .selection, bot: reading.session?.bot?.name)
@@ -579,6 +592,11 @@ final class Reader: ObservableObject {
         let s = chunks[index].sentences[sentence]
         sentenceRange = s.spoken
         sourceRange = s.source
+        if let visual, visual.id != shownVisual {
+            // Something to look at: folded away, the island opens to show it.
+            shownVisual = visual.id
+            if !Island.shared.expanded && !Island.shared.isBig { Island.shared.toggleExpanded() }
+        }
         if let text = current?.text as NSString?, NSMaxRange(s.source) <= text.length,
            NSMaxRange(s.spoken) <= (chunkText as NSString).length {
             sourceMatches = text.substring(with: s.source) == (chunkText as NSString).substring(with: s.spoken)

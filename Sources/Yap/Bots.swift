@@ -1,4 +1,5 @@
 import AppKit
+import NaturalLanguage
 
 /// An Orca bot: a Claude session Orca runs on its own, in `~/.orca/bots/<folder>`.
 /// Yap reads everything a bot says (it gets no Yap instructions, its replies are
@@ -87,5 +88,62 @@ struct Bot: Equatable, Identifiable {
         }
         return text.replacingOccurrences(of: #"\n{3,}"#, with: "\n\n", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Like `readable`, but a picture the bot put in its reply stays: where it was, Yap says
+    /// "Dazu ein Bild: <its description>." and shows it in the notch while that and the
+    /// paragraph after it are spoken. Pictures Yap can't find are left out, as before.
+    static func narrated(_ reply: String, cwd: String) -> (text: String, visuals: [Visual]) {
+        let image = try! NSRegularExpression(pattern: #"!\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)"#)
+        var text = reply
+        var found: [(marker: String, alt: String, source: String)] = []
+        for match in image.matches(in: reply, range: NSRange(location: 0, length: (reply as NSString).length)).reversed() {
+            let ns = reply as NSString
+            let alt = ns.substring(with: match.range(at: 1)).trimmingCharacters(in: .whitespaces)
+            guard let source = location(ns.substring(with: match.range(at: 2)), cwd: cwd) else { continue }
+            // A marker no rule touches, on a paragraph of its own; replaced by the words below.
+            let marker = "\u{FFFC}\(found.count)\u{FFFC}"
+            found.append((marker, alt, source))
+            text = (text as NSString).replacingCharacters(in: match.range, with: "\n\n" + marker + "\n\n")
+        }
+        text = readable(text)
+        guard !found.isEmpty else { return (text, []) }
+        let english = NLLanguageRecognizer.dominantLanguage(for: text) == .english
+        var visuals: [Visual] = []
+        for item in found.reversed() {
+            let ns = text as NSString
+            let at = ns.range(of: item.marker)
+            guard at.location != NSNotFound else { continue }
+            let alt = item.alt.trimmingCharacters(in: CharacterSet(charactersIn: " ."))
+            let words = english ? (alt.isEmpty ? "Here's a picture." : "Here's a picture: \(alt).")
+                                : (alt.isEmpty ? "Dazu ein Bild." : "Dazu ein Bild: \(alt).")
+            text = ns.replacingCharacters(in: at, with: words)
+            // Shown while it is announced and while the paragraph after it is spoken.
+            let after = text as NSString
+            let start = at.location
+            var end = start + (words as NSString).length
+            let rest = NSRange(location: end, length: after.length - end)
+            let next = after.range(of: #"\S[\s\S]*?(?=\n\s*\n|$)"#, options: .regularExpression, range: rest)
+            if next.location != NSNotFound, after.substring(with: NSRange(location: end, length: next.location - end))
+                .components(separatedBy: "\n").count <= 3 {
+                end = NSMaxRange(next)
+            }
+            // Shift the visuals already placed further down by what the words changed.
+            let delta = (words as NSString).length - at.length
+            visuals = visuals.map { $0.start > start ? $0.shifted(by: delta) : $0 }
+            visuals.append(Visual(kind: .image, source: item.source, caption: alt.isEmpty ? nil : alt,
+                                  start: start, length: end - start))
+        }
+        return (text, visuals.sorted { $0.start < $1.start })
+    }
+
+    /// Where a picture is: a URL as it is, a path absolute, from home or from the bot's folder.
+    private static func location(_ raw: String, cwd: String) -> String? {
+        var raw = raw.removingPercentEncoding ?? raw
+        if raw.hasPrefix("http://") || raw.hasPrefix("https://") { return raw }
+        if raw.hasPrefix("file://") { raw = String(raw.dropFirst(7)) }
+        var path = (raw as NSString).expandingTildeInPath
+        if !path.hasPrefix("/") { path = (cwd as NSString).appendingPathComponent(path) }
+        return FileManager.default.fileExists(atPath: path) ? path : nil
     }
 }

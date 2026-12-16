@@ -6,6 +6,8 @@ import Foundation
 ///     <yap>
 ///     title: <what it is about, a few words>
 ///     say: <spoken report>
+///     show: <picture path or URL, or "table 2"> :: <what it shows>
+///     say: <the part spoken while it is shown>
 ///     decide: <question> :: <options and recommendation>
 ///     todo: <what to do> :: <why, where, how>
 ///     done: #ab12 :: <what was done>
@@ -30,6 +32,8 @@ struct Reply {
     var say = ""
     /// A few words naming the reply, for the lists of what Yap was told.
     var title: String?
+    /// What to show while a say: line is spoken, as the agent wrote it; `range` is that line in `say`.
+    var shows: [(target: String, caption: String?, range: NSRange)] = []
     /// A narrated briefing page (the yap-briefing skill): Yap opens it and reads its steps.
     var brief: String?
     var items: [Item] = []
@@ -71,13 +75,28 @@ struct Reply {
         var reply = Reply()
         var key: String?
         var value = ""
+        // With pictures to show, each say: line is a paragraph of its own (a pause, a place to show it).
+        let joiner = body.range(of: #"(?im)^[ \t]*show[ \t]*:"#, options: .regularExpression) != nil ? "\n\n" : " "
+        var pending: (target: String, caption: String?)?
+        var lastPiece: NSRange?
         func flush() {
             defer { key = nil; value = "" }
             guard let key else { return }
             let line = value.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !line.isEmpty else { return }
             switch key {
-            case "say": reply.say += (reply.say.isEmpty ? "" : " ") + line
+            case "say":
+                if !reply.say.isEmpty { reply.say += joiner }
+                let piece = NSRange(location: (reply.say as NSString).length, length: (line as NSString).length)
+                reply.say += line
+                lastPiece = piece
+                if let show = pending {
+                    reply.shows.append((show.target, show.caption, piece))
+                    pending = nil
+                }
+            case "show":
+                let (target, caption) = split(line)
+                if !target.isEmpty { pending = (target, caption) }
             case "decide", "todo":
                 let (title, detail) = split(line)
                 if !title.isEmpty { reply.items.append(Item(kind: key == "todo" ? .todo : .decision, title: title, detail: detail)) }
@@ -89,16 +108,18 @@ struct Reply {
         }
         for raw in body.components(separatedBy: .newlines) {
             let line = raw.trimmingCharacters(in: .whitespaces)
-            if let match = line.range(of: #"^(title|say|decide|todo|done|brief)\s*:"#, options: [.regularExpression, .caseInsensitive]) {
+            if let match = line.range(of: #"^(title|say|show|decide|todo|done|brief)\s*:"#, options: [.regularExpression, .caseInsensitive]) {
                 flush()
                 key = String(line[match].dropLast()).trimmingCharacters(in: .whitespaces).lowercased()
                 value = String(line[match.upperBound...])
-            } else if key != nil, key != "brief", key != "title" {
+            } else if key != nil, key != "brief", key != "title", key != "show" {
                 // An entry that runs on: the next lines belong to it (a path doesn't run on).
                 value += " " + line
             }
         }
         flush()
+        // Shown after the last say: line: with that line.
+        if let show = pending, let lastPiece { reply.shows.append((show.target, show.caption, lastPiece)) }
         return reply
     }
 

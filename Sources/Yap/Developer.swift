@@ -58,7 +58,15 @@ enum Developer {
             print("no Yap block")
             exit(1)
         }
+        if let title = reply.title { print("title: \(title)") }
         print("say: \(reply.say)")
+        let body = Reply.strip(text)
+        for show in reply.shows {
+            let line = (reply.say as NSString).substring(with: show.range)
+            let visual = Visual.resolve(show.target, caption: show.caption, in: body, range: show.range)
+            print("show \(show.target) -> \(visual.map { "\($0.kind) " + $0.source.prefix(60).replacingOccurrences(of: "\n", with: "⏎") } ?? "unresolved") :: \(show.caption ?? "")")
+            print("   while: \(line)")
+        }
         if let brief = reply.brief { print("brief: \(brief)") }
         for item in reply.items { print("\(item.kind): \(item.title)\(item.detail.map { " :: " + $0 } ?? "")") }
         for done in reply.done { print("done: \(done.ref ?? "-") \(done.title) :: \(done.note ?? "")") }
@@ -106,7 +114,11 @@ enum Developer {
             print("\(bot.name) · \(bot.folder) · avatar \(bot.avatar ?? "-") · image \(bot.image.map { "\(Int($0.size.width))x\(Int($0.size.height))" } ?? "none")")
         }
         if let reply, let text = try? String(contentsOfFile: reply, encoding: .utf8) {
-            print("---\n" + Bot.readable(text))
+            let (spoken, visuals) = Bot.narrated(text, cwd: (reply as NSString).deletingLastPathComponent)
+            print("---\n" + spoken)
+            for visual in visuals {
+                print("--- shows \((visual.source as NSString).lastPathComponent) while: \((spoken as NSString).substring(with: visual.range).replacingOccurrences(of: "\n", with: "⏎"))")
+            }
         }
         exit(0)
     }

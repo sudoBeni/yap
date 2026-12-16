@@ -28,6 +28,8 @@ Claude Code ──hook──▶ Yap hook ──events.jsonl──▶ Yap.app ─
   <yap>
   title: a few words, for the list
   say: spoken report
+  show: /path/to/screenshot.png :: what it shows   (or: table 2)
+  say: the part spoken while it is shown
   decide: question :: options and recommendation
   todo: what to do :: why, where, how
   done: #ab12 :: what was done
@@ -57,6 +59,7 @@ Claude Code ──hook──▶ Yap hook ──events.jsonl──▶ Yap.app ─
 | click a project in the menu | its last five reports fold out, each with its short title (the reply's `title:` line), heard or not; a click hears one |
 | ? beside a project | the big notch on Offen, only that project: questions first, by session, filters for questions, todos and project; items over a week old fold away |
 | "Alles öffnen" | the big notch over most of the screen: Neu, Offen, Briefings, Verlauf, projects, player; esc closes it, playing goes on |
+| a show: line / a bot's picture | shown big above the text while its line is spoken (a table of the reply, a picture or PDF); a bot's picture is announced ("Dazu ein Bild: …") |
 | while reading | the controls sit beside the notch (back, play, forward · focus, speed), a thin progress line under it |
 | ⌥⇧R | read the marked text |
 | ⌥⇧Space | pause / resume, hear a finished summary again |
