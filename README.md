@@ -63,7 +63,7 @@ Claude Code ──hook──▶ Yap hook ──events.jsonl──▶ Yap.app ─
 | a show: diagram | `flow A -> B -> C`, `seq Browser > Server: Passwort; …` or `vs Vorher: … \| Nachher: …`, drawn by Yap; `show: step 2` lights up the next part with the line spoken |
 | under the text | what the reply holds: files it names (click opens), quoted drafts and code (fold out, copy), tables, and "Ganze Antwort", the reply as written |
 | while reading | the controls sit beside the notch (back, play, forward · focus, speed), a thin progress line under it |
-| the handle under the text | a click folds it into the notch (also under the big notch); dragging it moves the reading to a card of its own, kept there for the next time; let go at the notch, or ⤒, and it docks again. A click on the notch folds the card in and out, a shape flying between the two |
+| the handle under the text | a click folds it into the notch (also under the big notch); dragging it moves the reading to a card of its own, kept there for the next time; let go at the notch, or ⤒, and it docks again. The big notch opens there too, centered on the same spot. A click on the notch folds the card in and out, a shape flying between the two |
 | ⌥⇧R | read the marked text |
 | ⌥⇧Space | pause / resume, hear a finished summary again |
 | ⌥⇧← / ⌥⇧→ | previous / next sentence |

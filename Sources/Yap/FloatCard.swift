@@ -34,12 +34,13 @@ final class FloatCard: ObservableObject {
 
     /// Shows or hides the card for what the island is doing now.
     func sync() {
-        let want = island.shown && island.reading && island.expanded && !island.isBig && island.detached
+        // Moved away from the notch, the big view opens there too.
+        let want = island.shown && island.detached && (island.isBig || island.reading && island.expanded)
         if want && !visible {
             show(fly: !quiet)
         } else if !want && visible {
             // Folded: back into the notch. Docked or stopped: just gone.
-            hide(fly: island.detached && !island.isBig)
+            hide(fly: island.detached)
         } else if want {
             place()
         }
@@ -99,7 +100,7 @@ final class FloatCard: ObservableObject {
     /// The card at its place, as big as its content.
     private func place() {
         guard let panel, let screen = Island.screen else { return }
-        let origin = clamp(live ?? island.floatOrigin ?? .zero, size: size, on: screen)
+        let origin = shown(live ?? island.floatOrigin ?? .zero, on: screen)
         panel.setFrame(CGRect(x: origin.x, y: origin.y - size.height, width: size.width, height: size.height),
                        display: true)
     }
@@ -244,15 +245,22 @@ final class FloatCard: ObservableObject {
         dragging = false
         guard let screen = Island.screen, let origin = live else { return }
         live = nil
-        let placed = clamp(origin, size: size, on: screen)
+        let placed = shown(origin, on: screen)
         // Let go at the notch: it docks again.
         let nearTop = screen.frame.maxY - placed.y < island.notch.height + 50
         let centered = abs(placed.x + size.width / 2 - screen.frame.midX) < 180
         if nearTop && centered {
             island.floatOrigin = nil
         } else {
-            island.floatOrigin = placed
+            // Kept as where the reading card's corner goes; the big view centers on the same spot.
+            island.floatOrigin = CGPoint(x: placed.x + size.width / 2 - Island.readingWidth / 2, y: placed.y)
         }
+    }
+
+    /// Where the card shows for the reading card's corner: the big view
+    /// centered on the same spot, both kept on the screen.
+    private func shown(_ origin: CGPoint, on screen: NSScreen) -> CGPoint {
+        clamp(CGPoint(x: origin.x + Island.readingWidth / 2 - size.width / 2, y: origin.y), size: size, on: screen)
     }
 
     /// Back under the notch.
@@ -263,7 +271,7 @@ final class FloatCard: ObservableObject {
     private func clamp(_ origin: CGPoint, size: CGSize, on screen: NSScreen) -> CGPoint {
         let frame = screen.frame
         let x = min(max(origin.x, frame.minX + 4), frame.maxX - size.width - 4)
-        let y = min(max(origin.y, frame.minY + min(size.height, 120)), frame.maxY)
+        let y = min(max(origin.y, frame.minY + min(size.height, frame.height)), frame.maxY)
         return CGPoint(x: x, y: y)
     }
 
@@ -317,11 +325,17 @@ struct FloatView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            bar
-            ReadingView()
-            FoldHandle(draggable: true) { island.toggleExpanded() }
-                .padding(.top, -10)
-                .padding(.bottom, 4)
+            if island.isBig {
+                BigView()
+                FoldHandle(draggable: true) { island.closeBig() }
+                    .padding(.bottom, 2)
+            } else {
+                bar
+                ReadingView()
+                FoldHandle(draggable: true) { island.toggleExpanded() }
+                    .padding(.top, -10)
+                    .padding(.bottom, 4)
+            }
         }
         .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(.black))
         .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.white.opacity(0.09)))

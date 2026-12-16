@@ -127,7 +127,7 @@ final class Island: ObservableObject {
         self.page = page
         openFilter = nil
         panel?.ignoresMouseEvents = false
-        panel?.makeKey()
+        if !FloatCard.shared.focus() { panel?.makeKey() }
         // esc closes it (while something is read, the reading's own esc does; see AppDelegate).
         if bigKeys == nil {
             bigKeys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -343,7 +343,7 @@ private struct IslandView: View {
                             .transition(.opacity)
                     }
                 }
-                if island.isBig {
+                if showsBig {
                     BigView()
                         .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
                     FoldHandle(draggable: false) { island.closeBig() }
@@ -393,11 +393,13 @@ private struct IslandView: View {
 
     private var showsReading: Bool { island.reading && island.expanded && !island.isBig && !island.detached }
     private var showsMenu: Bool { island.menuOpen && island.menuAvailable }
-    private var open: Bool { island.shown && (showsReading || showsMenu || island.isBig) }
+    private var open: Bool { island.shown && (showsReading || showsMenu || showsBig) }
+    /// The big view under the notch; moved away, it opens where the reading card is.
+    private var showsBig: Bool { island.isBig && !island.detached }
 
     private var width: CGFloat {
         guard island.shown else { return island.notch.width }
-        if island.isBig { return island.bigSize.width }
+        if showsBig { return island.bigSize.width }
         if showsReading { return Island.readingWidth }
         if showsMenu { return Island.menuWidth }
         // Folded in focus mode, with a picture, a table or files to show: room for them under the word.
@@ -407,7 +409,7 @@ private struct IslandView: View {
 
     private var side: CGFloat { 44 }
     private var ear: CGFloat { open ? 14 : 6 }
-    private var radius: CGFloat { island.isBig ? 30 : open ? 24 : 12 }
+    private var radius: CGFloat { showsBig ? 30 : open ? 24 : 12 }
 
     /// The strip beside the notch: the mark left, what's going on right.
     private var band: some View {
