@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 APP=build/Yap.app
 # macOS ties the Accessibility permission and the settings to the bundle id.
 BUNDLE_ID="${BUNDLE_ID:-dev.slackers.yap}"
-VERSION="${VERSION:-1.0}"
+VERSION="${VERSION:-1.0.2}"
 swift build -c release
 
 rm -rf "$APP"

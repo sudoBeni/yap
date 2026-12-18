@@ -28,8 +28,16 @@ final class Island: ObservableObject {
 
     @Published private(set) var shown = false { didSet { FloatCard.shared.sync() } }
     @Published private(set) var reading = false { didSet { FloatCard.shared.sync() } }
-    /// While reading: the text is showing, not just the pill.
+    /// While reading: the text is showing, not just the pill. Kept from one
+    /// reading to the next: folded, Yap only reads aloud.
     @Published var expanded = true { didSet { FloatCard.shared.sync() } }
+    /// Folded, the pointer rests on the notch: the reading shows until it leaves.
+    @Published private(set) var peeking = false { didSet { FloatCard.shared.sync() } }
+    /// The reading shows, opened or peeked at.
+    var showsText: Bool { expanded || peeking }
+    /// Just folded with the pointer still on it: no peek until it leaves.
+    private var peekBlocked = false
+    private var outsideClicks: Any?
     /// The reading was dragged away from the notch: its card's top-left corner
     /// on the screen. Nil: it folds out under the notch.
     @Published var floatOrigin: CGPoint? = Island.savedFloatOrigin {
@@ -70,6 +78,14 @@ final class Island: ObservableObject {
     }
 
     func start() {
+        // A click outside folds the open reading (clicks on Yap's own windows don't come here).
+        outsideClicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.reading, self.showsText, !self.isBig,
+                      !self.containsPointer, !FloatCard.shared.containsPointer else { return }
+                self.fold()
+            }
+        }
         NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
             .sink { [weak self] _ in self?.present() }
             .store(in: &subscriptions)
@@ -79,19 +95,35 @@ final class Island: ObservableObject {
     // MARK: Reading
 
     func showReading() {
-        if !reading { expanded = true }
         reading = true
         menuOpen = false
     }
 
     func hideReading() {
         reading = false
-        expanded = true
+        peeking = false
     }
 
+    /// A click on the notch or the handle: a peek stays open, an open reading folds.
     func toggleExpanded() {
-        expanded.toggle()
+        if peeking && !expanded {
+            peeking = false
+            expanded = true
+        } else if expanded {
+            fold()
+        } else {
+            expanded = true
+        }
         if expanded { menuOpen = false }
+    }
+
+    /// Folds the reading; it opens again only once the pointer has left and come back.
+    func fold() {
+        expanded = false
+        peeking = false
+        peekBlocked = containsPointer
+        hoverTimer?.invalidate()
+        hoverTimer = nil
     }
 
     /// The pointer is on the island, or you are typing in it: don't fold it away.
@@ -104,6 +136,9 @@ final class Island: ObservableObject {
     /// The menu can open: nothing is being read, or the reading is folded away.
     /// The notch stays home: with the reading moved away, its menu still opens there.
     var menuAvailable: Bool { page == nil && (!reading || !expanded || detached) }
+
+    /// Pointing at the notch while a folded reading plays shows it, not the menu.
+    private var peekAvailable: Bool { page == nil && reading && !expanded && !detached && !menuOpen }
 
     private static var savedFloatOrigin: CGPoint? {
         guard let pair = UserDefaults.standard.array(forKey: "floatOrigin") as? [Double], pair.count == 2 else { return nil }
@@ -254,6 +289,10 @@ final class Island: ObservableObject {
     /// Pointing at the pill opens the menu after a moment; leaving closes it,
     /// unless you are typing in it.
     private func hover(_ inside: Bool) {
+        if !inside { peekBlocked = false }
+        if peekAvailable || peeking {
+            return peek(inside)
+        }
         if openedByKey && menuOpen {
             guard inside else { return }
             openedByKey = false
@@ -271,6 +310,28 @@ final class Island: ObservableObject {
                 guard self.menuAvailable else { return }
                 if !inside, self.isBusy { return }
                 self.menuOpen = inside
+                if !inside { self.panel?.resignKey() }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        hoverTimer = timer
+    }
+
+    private func peek(_ inside: Bool) {
+        guard !peekBlocked, peekAvailable, inside != peeking else {
+            hoverTimer?.invalidate()
+            hoverTimer = nil
+            if !peekAvailable && peeking { peeking = false }
+            return
+        }
+        guard hoverTimer == nil else { return }
+        let timer = Timer(timeInterval: inside ? 0.3 : 0.5, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.hoverTimer = nil
+                guard self.peekAvailable, !self.peekBlocked else { return }
+                if !inside, self.isBusy { return }
+                self.peeking = inside
                 if !inside { self.panel?.resignKey() }
             }
         }
@@ -327,21 +388,7 @@ private struct IslandView: View {
                         .contentShape(Rectangle())
                         .onTapGesture { island.toggleExpanded() }
                         .transition(.opacity)
-                    // What the spoken line points at, under the word, so the word stays where it is.
-                    if let visual = reader.visual {
-                        VisualStage(visual: visual, maxHeight: 200)
-                            .id(visual.id)
-                            .padding(.horizontal, 12)
-                            .padding(.bottom, 10)
-                            .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
-                    }
-                    if let reading = reader.current, !reading.attachments.isEmpty {
-                        AttachmentsBar(attachments: reading.attachments, body: reading.body)
-                            .id(reading.historyID?.uuidString ?? reading.text)
-                            .padding(.horizontal, 12)
-                            .padding(.bottom, 10)
-                            .transition(.opacity)
-                    }
+                    // Pictures, files and questions wait for a peek: folded, Yap only reads.
                 }
                 if showsBig {
                     BigView()
@@ -376,6 +423,7 @@ private struct IslandView: View {
         })
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(spring, value: island.expanded)
+        .animation(spring, value: island.peeking)
         .animation(spring, value: island.menuOpen)
         .animation(spring, value: island.reading)
         .animation(spring, value: island.shown)
@@ -387,11 +435,11 @@ private struct IslandView: View {
     }
 
     private var showsTicker: Bool {
-        settings.focusMode && island.reading && !island.expanded && !island.isBig && !island.menuOpen
+        settings.focusMode && island.reading && !island.showsText && !island.isBig && !island.menuOpen
             && reader.isActive && !reader.chunkText.isEmpty
     }
 
-    private var showsReading: Bool { island.reading && island.expanded && !island.isBig && !island.detached }
+    private var showsReading: Bool { island.reading && island.showsText && !island.isBig && !island.detached }
     private var showsMenu: Bool { island.menuOpen && island.menuAvailable }
     private var open: Bool { island.shown && (showsReading || showsMenu || showsBig) }
     /// The big view under the notch; moved away, it opens where the reading card is.
@@ -402,8 +450,6 @@ private struct IslandView: View {
         if showsBig { return island.bigSize.width }
         if showsReading { return Island.readingWidth }
         if showsMenu { return Island.menuWidth }
-        // Folded in focus mode, with a picture, a table or files to show: room for them under the word.
-        if showsTicker && (reader.visual != nil || !(reader.current?.attachments.isEmpty ?? true)) { return 420 }
         return island.notch.width + 2 * side
     }
 
@@ -443,7 +489,7 @@ private struct IslandView: View {
     }
 
     @ViewBuilder private var status: some View {
-        if island.isBig || (island.reading && island.expanded && !island.detached) {
+        if island.isBig || (island.reading && island.showsText && !island.detached) {
             Image(systemName: "chevron.compact.up").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white.opacity(0.4))
         } else if reader.isLoading {
             ProgressView().controlSize(.mini)
