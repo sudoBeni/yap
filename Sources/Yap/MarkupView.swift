@@ -231,6 +231,8 @@ struct MarkupView: View, Equatable {
 struct ReadingPreview: View {
     @ObservedObject private var reader = Reader.shared
     @State private var height: CGFloat = 0
+    /// Scrolled to the last line: nothing hides under a fade.
+    @State private var atEnd = true
     static let maxHeight: CGFloat = 300
 
     var body: some View {
@@ -248,13 +250,17 @@ struct ReadingPreview: View {
                 }
                 .scrollIndicators(.never)
                 .frame(height: min(max(height, 20), Self.maxHeight))
+                .onScrollGeometryChange(for: Bool.self) { geometry in
+                    geometry.contentOffset.y + geometry.containerSize.height >= geometry.contentSize.height - 4
+                } action: { _, end in atEnd = end }
                 .onPreferenceChange(HeightKey.self) { height = $0 }
                 .onChange(of: anchor) { _, anchor in
                     guard let anchor, height > Self.maxHeight else { return }
                     withAnimation(.easeInOut(duration: 0.3)) { proxy.scrollTo(anchor, anchor: .center) }
                 }
             }
-            .mask(LinearGradient(stops: height > Self.maxHeight
+            // The bottom fades only while more text waits below; at the end the last lines show clearly.
+            .mask(LinearGradient(stops: height > Self.maxHeight && !atEnd
                                  ? [.init(color: .black, location: 0), .init(color: .black, location: 0.9), .init(color: .clear, location: 1)]
                                  : [.init(color: .black, location: 0), .init(color: .black, location: 1)],
                                  startPoint: .top, endPoint: .bottom))
